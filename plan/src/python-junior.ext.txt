@@ -1,0 +1,54 @@
+# python / junior — slots 026-075 (amendment A1). Each block is one 25-slot recipe.
+# topic | kind | primary | refactorings | domain | length | flags | brief
+== block 026-050
+ref | s | Mysterious Name | RN | inv | S | U | Stock reconciliation function with variables tmp, tmp2, lst and flag2, where only tracing the arithmetic reveals which holds counted and which expected stock
+ref | s | Magic Literals | RML | ship | M | - | Parcel surcharge rules compare weight and girth against bare 22.5, 150 and 274 and add unexplained fees of 4.75 and 18 across several branches
+ref | s | Duplicated Code | EF | auth | L | - | Login, password-reset and email-change handlers each carry their own copy of the password strength rules, with slightly different error messages
+ref | s | Deep Nesting | GC | pay | M | - | Webhook handler nests signature, event-type, duplicate, amount and currency checks six levels deep, with the real work at the innermost indent
+ref | s | Long Function | EF | iot | L | U | Sensor ingestion script whose single function reads a CSV, converts units, flags outliers, averages per device and writes a summary file
+ref | s | Loops | RLP | search | S | U | Search filter builds its result with a while loop and manual index, appending lowercased matches and then removing duplicates in a second loop
+ref | s | Bare Except | EF | cache | S | U | Cache loader reads its JSON file inside a bare except that returns an empty dict, which works but hides every kind of failure
+api | s | Flag Argument | RFA | report | S | - | export_report(data, True), where the boolean silently switches between CSV and spreadsheet output and changes what the function returns
+api | s | Long Parameter List; Data Clumps | IPO | sched | L | - | create_meeting takes start_year, start_month, start_day, start_hour and the same four for the end, as does each of its four helper functions
+ref | c | early-returns-and-comprehensions | - | notif | L | - | Digest builder that filters with comprehensions, returns early on empty input and names each intermediate value for what it holds
+api | c | enum-instead-of-string-codes | - | jobs | M | - | Job priority API that takes a Priority enum and returns a small dataclass, so no caller can pass a misspelled string
+log | b | off-by-one | - | report | S | U | Report header's week-number helper divides the day of the year by 7 and stops there, so the first week of January is labelled week 0
+log | b | falsy-zero | - | inv | S | U | Reorder check uses `if not threshold:` to detect a missing threshold, so items with a deliberate threshold of 0 get the default of 10
+log | b | inverted-condition | - | settings | M | - | Newsletter recipient filter keeps users whose unsubscribed flag is true and drops the rest, mailing only the people who opted out
+log | b | wrong-boundary | - | bill | M | - | Volume discount tiers test quantity > 10 where the price list says "10 or more", so an order of exactly 10 units misses the first discount
+log | b | aliasing-shared-mutation | - | cms | M | - | Page duplicator copies an article with dict(article) and then appends to the copy's tags list, which also changes the original article's tags
+log | c | slicing-never-raises-on-short-lists | - | chat | M | T | Preview helper returns messages[-3:]; looks like it breaks for chats with fewer than three messages, but slices clamp to the list instead of raising
+err | b | catching-too-broadly | - | file | M | - | Import script wraps row parsing in except Exception to skip bad rows, which also hides the KeyError from a renamed column and imports nothing
+err | b | swallowed-exception | - | geo | M | U | Geocoding helper's except block returns (0.0, 0.0) when the lookup fails, so every failed address is plotted at the same spot in the ocean
+err | c | with-blocks-release-on-failure | - | analytics | M | - | Event log writer opens the file and takes the lock in with-blocks, so both are released when a write fails midway and the error still propagates
+sec | b | path-traversal | - | settings | M | - | Avatar loader joins the avatars folder with the uploaded filename using os.path.join and reads it, so ../ names reach files outside the folder
+test | c | one-behaviour-per-test | - | rate | L | - | pytest tests for a rate limiter with one behaviour per test, arrange-act-assert layout, a fake clock fixture and names that state the expectation
+fund | b | truthiness | - | flags | S | U | Flag parser treats the environment string "false" as enabled because it only tests the value's truthiness and any non-empty string is true
+fund | c | tuple-assignment-evaluates-right-side-first | - | sched | S | T | Slot swapper writes slots[i], slots[j] = slots[j], slots[i]; looks like the first assignment clobbers the second, but the right side is built first
+fund | c | sets-and-dicts-for-membership | - | auth | L | - | Permission lookup built on a dict of role sets, using membership tests and set operations where nested loops over lists would be the obvious draft
+== block 051-075
+ref | s | Comments | EF; RN | flags | M | - | Flag rollout function where a comment above nearly every line explains a cryptic expression that a well-named helper or variable would make obvious
+ref | s | Dead Code | IF | chat | L | U | Chat formatter module keeps a commented-out emoji parser, a debug switch that is always False and two helpers nothing imports
+ref | s | Duplicated Code | EF | report | L | - | Daily, weekly and monthly report functions are copies of one another that differ only in the date range and the title string
+ref | s | Dicts | CFC | pay | L | - | Payment records travel as dicts with keys like "amt", "cur" and "st", and four functions each guard against missing keys in their own way
+ref | s | Magic Literals | RML | sched | S | U | Reminder scheduler multiplies by 86400, 3600 and 15 and compares weekday numbers to 5 and 6 without naming any of them
+ref | s | Deep Nesting; Loops | GC; RLP | analytics | M | - | Event deduplicator nests for, if, for, if and try five deep to find repeated events per user inside a time window
+ref | s | Mutable Class | ENV | inv | S | U | StockCounter class declares counts = {} at class level; fine while the script creates a single counter, a trap for whoever creates a second
+api | s | Mysterious Name | RN | cache | S | U | Cache helper exposes get2(), do_set() and chk(k, t, f), and a caller must read the bodies to learn that t is a TTL in minutes
+api | s | Long Parameter List; Flag Argument | IPO; RFA | iot | M | - | send_alert(device_id, level, message, email, sms, push, retries, delay, quiet) is called with five unlabeled booleans and numbers in a row
+ref | c | named-constants-single-purpose-functions | - | geo | M | - | Distance module with named constants for the Earth radius and unit factors and three single-purpose functions that each fit on one screen
+api | c | dataclass-validates-in-post-init | - | bill | L | - | Invoice line dataclass that validates quantity and price in __post_init__ and exposes a total property, so no caller recomputes it
+log | b | off-by-one | - | file | S | U | CSV exporter skips the header by iterating range(1, len(rows) - 1), which also leaves out the final data row
+log | b | integer-division | - | ship | S | U | Parcel splitter computes the boxes needed as items // per_box, so 25 items at 10 per box get 2 boxes and five items never ship
+log | b | sort-comparator | - | search | M | - | Release list sorts version strings such as "1.10" and "1.9" as plain text, so version 1.10 is ranked below 1.9
+log | b | short-circuit-mistake | - | auth | S | U | Admin gate written as `if role == "admin" or "owner":` is always true, so every logged-in user passes it
+log | c | else-clause-on-for-loop | - | jobs | M | T | Retry loop carries an else clause on its for statement; looks like a misplaced indent, but it runs only when no attempt broke out and raises there
+log | c | inclusive-date-range-generator | - | sched | M | - | Date range helper with a documented inclusive end, built on timedelta and one generator that handles single-day and month-crossing ranges alike
+err | b | errors-as-null | - | settings | M | - | Settings reader returns None when the file is missing and also when a value has the wrong type, and its caller then overwrites the file with defaults
+err | b | lost-stack-trace | - | notif | M | - | Email sender catches smtplib errors and raises Exception("send failed") from None, hiding which recipient and which SMTP error were involved
+err | c | specific-errors-raised-before-work | - | ship | L | - | Address validator raises ValueError subclasses naming the offending field before any work starts, leaving callers one except clause to write
+sec | b | secrets-in-code-or-logs | - | auth | M | - | Login function writes the submitted username and password to the debug log whenever authentication fails
+test | b | asserts-nothing | - | rate | L | - | pytest module for a rate limiter calls the function and compares results with == on bare lines, with no assert, so none of its tests can fail
+fund | b | equality-semantics | - | iot | S | U | Calibration check compares the sum of two float readings to 0.3 with ==, so readings of 0.1 and 0.2 never trigger the calibration branch
+fund | c | default-argument-binds-loop-variable | - | notif | S | T | Callback table built in a loop binds channel as a default argument in each lambda; looks redundant, but without it every callback would use the last channel
+fund | c | any-and-all-over-generators | - | cms | M | - | Publish-readiness check written with any() and all() over generator expressions, stopping at the first failing section without building lists

@@ -1,0 +1,28 @@
+# typescript / senior — slots 026-050 (amendment A1). One 25-slot recipe.
+# topic | kind | primary | refactorings | domain | length | flags | brief
+== block 026-050
+ref | s | Shotgun Surgery | MF; RCL | pay | L | O | Supporting a new currency requires edits to the formatter table, the rounding rules, the minor-unit map, the validation schema and the fixture generator
+ref | s | Large Class | EF; MF; CFC | sched | L | - | calendarEngine.ts exports forty functions spanning recurrence expansion, timezone conversion, conflict detection, ICS serialisation and reminders
+ref | s | Speculative Generality | IF | notif | M | O | Notification templates pass through a generic Pipeline<TIn, TOut, TCtx> with middleware and plugin slots, though the only stage in use interpolates a string
+ref | s | Feature Envy; Insider | MF | ship | M | - | Quote module recomputes carrier contract discounts from the fields of the contracts module's internal cache entries instead of asking it
+ref | s | Divergent Change | SP | search | L | - | queryBuilder.ts is edited for ranking tweaks, new filter syntax, tenant isolation rules and analytics tagging, each landing in the same long function
+ref | s | Primitive Obsession; Stringly | RPO | iot | M | - | Device ids, tenant ids and firmware versions cross module boundaries as plain strings, and two exported functions take them in different orders
+ref | s | Optional-Everything | IDU | cms | M | O | One shared DTO with thirty optional fields serves create, update, list and webhook payloads, so each consumer guards a different subset
+api | s | Query and Modifier | SQM | rate | S | - | limiter.check(key) answers whether a request may pass and consumes a token as it does, so the gateway's dry-run mode burns real quota
+api | s | Unsafe as | EF | analytics | M | - | Public SDK method returns Promise<T> by asserting the response body as the caller's type parameter, promising a shape it never checks
+ref | c | pure-core-with-thin-shell | - | bill | L | - | Proration module with a pure calculation core over value types and a thin shell that loads the inputs, calls the core and saves the result
+ref | c | private-constructor-with-factories | - | pay | M | T | Money class allows construction only through static factories; looks like needless ceremony, but that is the one place integer minor units get enforced
+api | c | versioned-payloads-with-upcasters | - | jobs | M | - | Job payload types carry a version tag, and one upcast function per version turns old payloads into the current shape at the queue boundary
+log | b | race-condition | - | cache | M | - | Stampede guard records the in-flight promise only after awaiting the loader's setup step, so concurrent callers in that gap each start a load
+log | b | async-ordering | - | chat | L | - | Message sync applies server patches as their promises resolve instead of by sequence number, so a late older patch overwrites a newer edit
+log | c | no-await-between-check-and-add | - | notif | S | T | Deduplicator tests a Set and adds to it in one synchronous block; looks like a race between concurrent calls, but no await separates the two steps
+err | b | retry-without-idempotency | - | bill | S | - | Charge retry wrapper re-sends after a timeout under a freshly generated request id each time, so the gateway cannot recognise the duplicate
+err | b | resource-leak | - | file | M | - | Import reader opens a handle and returns early on a validation error without closing it, leaking one handle for every rejected file
+sec | b | unsafe-deserialization | - | inv | M | - | JSON reviver instantiates classes named by a __type field, looking the name up on a plain object registry, so "constructor" resolves to Object
+sec | b | open-redirect | - | auth | S | - | SSO return-URL check accepts any hostname that endsWith("example.com"), which also admits a registered look-alike such as evilexample.com
+sec | c | own-keys-merge-onto-null-prototype | - | settings | S | - | Deep merge copies only own enumerable keys, skips __proto__, constructor and prototype, and builds its result on Object.create(null)
+perf | b | quadratic-loop | - | analytics | S | - | Session stitcher spreads the accumulator into a new array inside reduce, copying all earlier events at every step and going quadratic on long sessions
+perf | b | missing-memoization | - | search | S | - | Query scorer compiles the same RegExp from the search terms for each of ten thousand documents instead of once per query
+perf | c | weakmap-cache-keyed-by-source | - | geo | S | T | Derived-geometry cache is a WeakMap keyed by the source object; looks like an unbounded cache, but entries disappear with their keys
+test | b | flaky-time-dependent-test | - | sched | M | - | Exported fixture derives "next Monday" from the real current date, so the recurrence cases it feeds fail when the suite runs late on a Sunday
+test | c | model-based-sequence-checker | - | ship | L | - | Model-based checker replays random event sequences against the shipment state machine and a ten-line reference model, comparing states after every step

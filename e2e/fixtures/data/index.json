@@ -1,0 +1,141 @@
+{
+ "version": 1,
+ "builtAt": "2026-11-09T00:00:00.000Z",
+ "snippets": [
+  {
+   "id": "py-junior-004",
+   "title": "Retry delay schedule",
+   "lang": "python",
+   "level": "junior",
+   "lines": 23,
+   "lengthBucket": "short",
+   "estMinutes": 4,
+   "hasQuestions": true,
+   "domain": "job-queues",
+   "kind": "clean",
+   "topic": "fundamentals",
+   "tags": [
+    "fencepost",
+    "generators",
+    "retry-policy"
+   ],
+   "headline": "The range(attempts - 1) is right: n attempts need n - 1 waits"
+  },
+  {
+   "id": "py-mid-017",
+   "title": "Shipping cost calculator",
+   "lang": "python",
+   "level": "mid",
+   "lines": 31,
+   "lengthBucket": "short",
+   "estMinutes": 6,
+   "hasQuestions": true,
+   "domain": "shipping",
+   "kind": "smell",
+   "topic": "refactoring",
+   "tags": [
+    "flag-argument",
+    "repeated-switches",
+    "magic-literals",
+    "primitive-obsession"
+   ],
+   "headline": "Two flag arguments hide six pricing rules"
+  },
+  {
+   "id": "ts-junior-003",
+   "title": "Paginated list helper",
+   "lang": "typescript",
+   "level": "junior",
+   "lines": 32,
+   "lengthBucket": "short",
+   "estMinutes": 4,
+   "hasQuestions": true,
+   "domain": "search",
+   "kind": "bug",
+   "topic": "logic",
+   "tags": [
+    "off-by-one",
+    "slice-bounds",
+    "pagination"
+   ],
+   "headline": "Every page silently loses its last row"
+  },
+  {
+   "id": "react-junior-002",
+   "title": "Session countdown",
+   "lang": "react",
+   "level": "junior",
+   "lines": 31,
+   "lengthBucket": "short",
+   "estMinutes": 5,
+   "hasQuestions": false,
+   "domain": "auth-sessions",
+   "kind": "bug",
+   "topic": "logic",
+   "tags": [
+    "stale-closure",
+    "effect-deps",
+    "timers"
+   ],
+   "headline": "The interval callback only ever sees the first render"
+  },
+  {
+   "id": "react-mid-008",
+   "title": "Order table with filters",
+   "lang": "react",
+   "level": "mid",
+   "lines": 64,
+   "lengthBucket": "medium",
+   "estMinutes": 7,
+   "hasQuestions": false,
+   "domain": "inventory",
+   "kind": "smell",
+   "topic": "refactoring",
+   "tags": [
+    "derived-state",
+    "effect-chains",
+    "extra-renders"
+   ],
+   "headline": "Two effects keep copies of values that could be computed"
+  },
+  {
+   "id": "node-mid-005",
+   "title": "Avatar upload handler",
+   "lang": "node",
+   "level": "mid",
+   "lines": 49,
+   "lengthBucket": "medium",
+   "estMinutes": 6,
+   "hasQuestions": true,
+   "domain": "user-settings",
+   "kind": "bug",
+   "topic": "errors",
+   "tags": [
+    "missing-await",
+    "unhandled-rejection",
+    "partial-write"
+   ],
+   "headline": "A missing await lets the write fail outside the try block"
+  },
+  {
+   "id": "node-senior-012",
+   "title": "Webhook delivery worker",
+   "lang": "node",
+   "level": "senior",
+   "lines": 218,
+   "lengthBucket": "long",
+   "estMinutes": 14,
+   "hasQuestions": true,
+   "domain": "payments-webhooks",
+   "kind": "clean",
+   "topic": "errors",
+   "tags": [
+    "graceful-shutdown",
+    "backoff-jitter",
+    "idempotent-delivery",
+    "timing-safe-compare"
+   ],
+   "headline": "A bounded worker loop that gets shutdown, retries and signing right"
+  }
+ ]
+}

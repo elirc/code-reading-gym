@@ -126,3 +126,20 @@ Any override needs a `note`.
 
 Demonstrate the flaw with a minimal, harmless input (for example `' OR '1'='1` against an in-memory SQLite).
 Never ship working exploit tooling.
+
+## Runner details (as implemented in scripts/verify.ts)
+
+- Run one harness with `npm run verify -- --only <id>` (add `--no-cache` to force a re-run). Validate one snippet with
+  `npm run validate -- --only <id>`. Both must pass before a slot is reported done.
+- Python: `verify/python/pytest.ini` sets `asyncio_mode = auto`, so async tests need no marker. Shared `ruff.toml`
+  and `mypy.ini` live in `verify/python/`.
+- React: `verify/_lib/setup.ts` registers jest-dom matchers and runs Testing Library `cleanup` after each test.
+  Tests run in jsdom. Do not import jest-dom yourself.
+- A bug counts as reproduced on `original` when at least one test fails and nothing errors at suite, collection or
+  setup level. A runtime exception raised by the snippet itself counts. Failures by import error, name/reference
+  error or syntax error are harness failures. Prefer a plain assertion that states the correct behavior.
+- `tsc --strict` also checks your stubs and test files.
+- The validator lints the `## Code` block for tells: TODO/FIXME/XXX/HACK, and the words bug, buggy, careful in
+  comments or identifiers, fail the build. The title must not contain the snippet's smell names, tags or bug class.
+- Extra front-matter-free metadata is taken from `plan/slots.yaml`: your snippet's kind, topic, domain, length bucket
+  and presence of questions must match its slot.

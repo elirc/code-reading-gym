@@ -1,0 +1,32 @@
+export interface Page<T> {
+  items: T[];
+  page: number;
+  pageCount: number;
+  hasNext: boolean;
+}
+
+export function paginate<T>(rows: readonly T[], page: number, pageSize: number): Page<T> {
+  if (pageSize <= 0) {
+    throw new RangeError("pageSize must be positive");
+  }
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * pageSize;
+  const items = rows.slice(start, start + pageSize - 1);
+  return {
+    items,
+    page: current,
+    pageCount,
+    hasNext: current < pageCount,
+  };
+}
+
+export function pageNumbers(pageCount: number, current: number, radius = 2): number[] {
+  const first = Math.max(1, current - radius);
+  const last = Math.min(pageCount, current + radius);
+  const numbers: number[] = [];
+  for (let n = first; n <= last; n += 1) {
+    numbers.push(n);
+  }
+  return numbers;
+}

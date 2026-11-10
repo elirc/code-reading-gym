@@ -1,0 +1,49 @@
+import { randomUUID } from "node:crypto";
+import { rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import { resizeToSquare } from "./images.js";
+import { users } from "./repositories.js";
+
+const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "/var/app/uploads";
+const MAX_BYTES = 2 * 1024 * 1024;
+const ALLOWED_TYPES = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+]);
+
+export async function uploadAvatar(request, reply) {
+  const file = await request.file();
+  if (!file) {
+    return reply.code(400).send({ error: "file is required" });
+  }
+
+  const extension = ALLOWED_TYPES.get(file.mimetype);
+  if (!extension) {
+    return reply.code(415).send({ error: "unsupported image type" });
+  }
+
+  const buffer = await file.toBuffer();
+  if (buffer.byteLength > MAX_BYTES) {
+    return reply.code(413).send({ error: "image is larger than 2 MB" });
+  }
+
+  const name = `${randomUUID()}.${extension}`;
+  const target = path.join(UPLOAD_DIR, name);
+  const resized = await resizeToSquare(buffer, 256);
+
+  try {
+    writeFile(target, resized);
+    const previous = await users.setAvatar(request.user.id, name);
+    if (previous) {
+      await rm(path.join(UPLOAD_DIR, previous), { force: true });
+    }
+  } catch (error) {
+    request.log.error({ err: error, userId: request.user.id }, "avatar upload failed");
+    await rm(target, { force: true });
+    return reply.code(500).send({ error: "could not save avatar" });
+  }
+
+  return reply.code(201).send({ avatarUrl: `/uploads/${name}` });
+}

@@ -1,0 +1,24 @@
+{
+  // One strict project over every TypeScript / Node / React harness: original.ts(x), improved.ts(x),
+  // stubs and test files. `npm run verify` runs tsc against it (or a generated subset for --only).
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "allowImportingTsExtensions": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
+  },
+  "include": ["_lib/**/*.ts", "typescript/**/*.ts", "typescript/**/*.tsx", "node/**/*.ts", "node/**/*.tsx", "react/**/*.ts", "react/**/*.tsx"]
+}

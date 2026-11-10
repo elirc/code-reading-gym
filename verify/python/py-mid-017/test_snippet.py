@@ -1,5 +1,10 @@
-"""Characterization test: the improved version prices every case like the original, to the cent."""
-from decimal import Decimal
+"""Characterization test: the improved version prices every case like the original, to the cent.
+
+One documented difference: the original rounds a binary float with round(), so an exact half-cent
+tie (22.125) can land one cent below ROUND_HALF_UP. The improved version uses Decimal and always
+rounds such ties up. The write-up calls this change out; the test pins it instead of hiding it.
+"""
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import product
 
 import pytest
@@ -20,16 +25,28 @@ RATES = {
 }
 
 
-def expected(country: str, express: bool, is_member: bool, weight: float, subtotal: float) -> Decimal:
+CENT = Decimal("0.01")
+
+
+def exact_cost(country: str, express: bool, is_member: bool, weight: float, subtotal: float) -> Decimal:
+    """The price before rounding, in exact decimal arithmetic."""
     zone = "US" if country == "US" else "NB" if country in ("CA", "MX") else "INTL"
     base, per_kg = RATES[(zone, express)]
-    cents = round((base + per_kg * weight) * 100, 6)
     domestic_standard = zone == "US" and not express
     if domestic_standard and (is_member or subtotal > 100):
-        return Decimal("0.00")
+        return Decimal("0")
+    cost = Decimal(str(base)) + Decimal(str(per_kg)) * Decimal(str(weight))
     if is_member:
-        cents = round(cents * 0.9, 6)
-    return (Decimal(str(cents)) / 100).quantize(Decimal("0.01"), rounding="ROUND_HALF_UP")
+        cost *= Decimal("0.9")
+    return cost
+
+
+def is_half_cent_tie(exact: Decimal) -> bool:
+    return (exact * 1000) % 10 == 5
+
+
+def expected(country: str, express: bool, is_member: bool, weight: float, subtotal: float) -> Decimal:
+    return exact_cost(country, express, is_member, weight, subtotal).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def price(country: str, express: bool, is_member: bool, weight_kg: float, qty: int, subtotal: float) -> Decimal:
@@ -51,9 +68,20 @@ def price(country: str, express: bool, is_member: bool, weight_kg: float, qty: i
 )
 def test_price_matches(country, express, is_member, weight, subtotal):
     weight_kg, qty = weight
-    assert price(country, express, is_member, weight_kg, qty, subtotal) == expected(
-        country, express, is_member, weight_kg * qty, subtotal
-    )
+    got = price(country, express, is_member, weight_kg, qty, subtotal)
+    want = expected(country, express, is_member, weight_kg * qty, subtotal)
+    if TARGET == "original" and is_half_cent_tie(exact_cost(country, express, is_member, weight_kg * qty, subtotal)):
+        # Documented change: float round() may drop an exact half cent; Decimal ROUND_HALF_UP never does.
+        assert got in (want, want - CENT)
+    else:
+        assert got == want
+
+
+def test_grid_contains_half_cent_ties():
+    # Keeps the documented-difference branch above honest: the grid really exercises it.
+    assert is_half_cent_tie(exact_cost("US", True, False, 6.75, 0))
+    if TARGET == "improved":
+        assert price("US", True, False, 2.25, 3, 0) == Decimal("22.13")
 
 
 def test_member_gets_free_domestic_standard():

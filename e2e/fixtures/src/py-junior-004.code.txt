@@ -1,0 +1,23 @@
+import random
+from collections.abc import Iterator
+
+BASE_DELAY_SECONDS = 0.5
+MAX_DELAY_SECONDS = 30.0
+
+
+def backoff_delays(attempts: int, *, rng: random.Random | None = None) -> Iterator[float]:
+    """Yield the wait before each retry: exponential, capped, with full jitter."""
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
+    source = rng or random.Random()
+    for attempt in range(attempts - 1):
+        ceiling = min(MAX_DELAY_SECONDS, BASE_DELAY_SECONDS * 2**attempt)
+        yield source.uniform(0, ceiling)
+
+
+def total_worst_case(attempts: int) -> float:
+    """Upper bound on time spent waiting across all retries."""
+    return sum(
+        min(MAX_DELAY_SECONDS, BASE_DELAY_SECONDS * 2**attempt)
+        for attempt in range(attempts - 1)
+    )

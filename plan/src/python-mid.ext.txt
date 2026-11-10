@@ -1,0 +1,54 @@
+# python / mid — slots 026-075 (amendment A1). Each block is one 25-slot recipe.
+# topic | kind | primary | refactorings | domain | length | flags | brief
+== block 026-050
+ref | s | Flag Argument | RFA | notif | M | - | send_notification(user, msg, urgent, silent, digest), whose three booleans interact, opens with eight lines working out which combination the caller meant
+ref | s | Feature Envy | MF | ship | M | - | Shipping label builder derives the parcel's volumetric weight, zone and insured value from Order and Address fields, using almost none of its own data
+ref | s | Data Clumps | IPO | report | M | - | Report functions each accept start_date, end_date, tz and granularity together and repeat the same check that start precedes end
+ref | s | Primitive Obsession | RPO | pay | L | - | Payment module carries money as (int, str) tuples and bare cents, repeating currency comparison and minor-unit conversion wherever two amounts meet
+ref | s | Repeated Switches | RCL; RCP | bill | L | - | Subscription plan name is matched with if/elif chains in the price, seat-limit, feature-list and invoice-label functions
+ref | s | Long Function; Mixed Levels | EF; SP | sched | L | - | Room booking function validates input, queries availability, resolves conflicts, writes rows and formats the confirmation email in 130 lines
+ref | s | Global | ENV | cache | M | U | Module-level _cache dict and _hits counter are mutated by four functions and imported directly by two other modules for their reporting
+ref | s | Dicts; Message Chains | CFC | cms | M | U | Page renderer reads paths like page["meta"]["author"]["profile"]["links"][0] throughout, with .get fallbacks added wherever a key once went missing
+api | s | Mysterious Name | RN | search | S | U | Search service methods named process, handle and run_query2 return a list, a dict or a tuple depending on which one is called
+ref | c | policy-table-of-dataclasses | - | rate | S | - | Rate-limit policy selection after refactoring, with a dict from plan name to a small policy dataclass replacing a chain of conditionals
+api | c | context-manager-guarantees-release | - | jobs | M | - | Job lease API exposed as a context manager that acquires on enter and always releases on exit, so no caller can forget the release
+log | c | bisect-floor-lookup | - | sched | S | T | Slot finder takes bisect_right(starts, t) - 1 to locate the interval holding a time; looks off by one, but that is the standard floor lookup
+err | c | collect-row-errors-raise-once | - | file | L | - | Bulk importer collects per-row validation errors into a report object and raises once at the end, while unexpected exceptions still propagate at once
+perf | c | eager-loading-before-the-loop | - | inv | M | T | Stock report touches item.supplier inside a loop; looks like an N+1, but the query just above loads suppliers eagerly with selectinload
+test | c | round-trip-tests-over-awkward-values | - | file | L | - | pytest module for a CSV serializer that checks parse(serialize(x)) == x over quotes, embedded newlines, empty fields and non-ASCII text
+fund | c | deep-copy-only-where-nested | - | settings | S | - | Settings snapshot function uses copy.deepcopy for the nested preferences and a shallow copy for the flat ones, each choice evident from the data shape
+log | b | missing-await | - | chat | M | - | Async message handler calls save_message() without await, so the coroutine never runs and messages are acknowledged but never stored
+log | b | stale-closure | - | flags | S | U | Flag change listeners are registered as lambdas in a loop over flag names, and every one of them reports the last flag's name when fired
+log | b | float-money | - | bill | M | - | Invoice splitter rounds each of n equal float shares to cents independently, so three shares of 100.00 add up to 99.99
+err | b | retry-without-backoff | - | geo | S | U | Geocoder client retries a rate-limited request five times in a tight loop with no sleep, spending every attempt within a few milliseconds
+err | b | swallowed-exception | - | analytics | L | - | Event flush thread catches every exception in its loop and continues without logging, so one serialization error drops batches forever while the service looks healthy
+sec | b | sql-injection | - | report | M | - | Report filter builds its WHERE clause by joining user-chosen column names and values into the SQL text it sends to sqlite3
+sec | b | open-redirect | - | auth | S | U | Flask login view redirects to request.args["next"] after sign-in without checking that the target stays on the same host
+perf | b | quadratic-loop | - | inv | S | U | Duplicate SKU finder tests `sku in seen_list` for every row of the import, turning a 50,000-row file into over a billion comparisons
+test | b | missing-edge-case | - | ship | M | - | pytest module for a shipping-cost function tries three typical weights but no zero or tier-boundary weight, and passes against a version that crashes on zero
+== block 051-075
+ref | s | isinstance | RCP | pay | L | - | Webhook router tests isinstance against five event classes in its handle, describe and audit functions, each ladder ending in a silent else
+ref | s | Temporary Field | SP | file | L | - | CsvImporter sets self._row_number, self._errors and self._header inside load() and reads them from helpers that crash when called first
+ref | s | Getters | IF | inv | S | U | Product class wraps every attribute in get_name, set_name, get_price and set_price pairs, which callers chain where plain attributes would do
+ref | s | Feature Envy; Data Clumps | MF; IPO | geo | M | - | Route summariser spends its whole body reading the trip's origin and destination latitude and longitude pairs to compute distance and bearing
+ref | s | Query and Modifier | SQM | auth | S | - | get_session(token) returns the session and also extends its expiry, so a monitoring poll keeps idle sessions alive indefinitely
+ref | s | Duplicated Code | EF | analytics | L | - | Exporters for CSV, JSON lines and a warehouse API repeat the same batching, timestamp normalisation and retry loop around three different write calls
+ref | s | Mixed Levels | EF | settings | M | - | sync_user_settings() reads as a list of steps until its middle, where forty lines of bit-masking decode a legacy flags integer inline
+api | s | Primitive Obsession | RPO | jobs | S | - | schedule(job, 30) takes a bare integer that means seconds in this function and minutes in its sibling reschedule()
+test | s | Global | ENV; IPO | bill | M | - | Invoice numbering reads datetime.now() and a module-level counter directly, so its tests must monkeypatch two globals to check a single number
+ref | c | protocol-with-small-channel-classes | - | notif | L | - | Notification channels as small classes sharing a Protocol, each owning its formatting and limits and chosen through one registry dict
+ref | c | frozen-value-object-with-units | - | iot | M | - | Sensor reading as a frozen dataclass with validation and unit-conversion methods, replacing loose floats and unit strings across the module
+api | c | timedelta-and-keyword-only-limits | - | rate | S | - | Rate limiter constructor takes a timedelta window and a keyword-only limit, so no call site can confuse seconds with request counts
+log | c | dict-insertion-order-as-recency | - | search | M | T | Recently-viewed list pops a key and re-inserts it to move it last; looks like it relies on an accident, but dict insertion order is guaranteed
+err | c | connection-context-commits-or-rolls-back | - | inv | M | - | Stock adjustment runs its two updates inside a sqlite3 connection context manager, committing both or neither and re-raising with the SKU attached
+sec | c | hashed-reset-tokens-compare-digest | - | auth | L | - | Password-reset flow stores only a hash of each token, compares with hmac.compare_digest and expires tokens through an injected clock
+perf | c | chained-generators-single-pass | - | report | M | T | Log analysis chains three generator expressions over one file; looks like three passes over the data, but each row flows through all stages in turn
+log | b | off-by-one | - | notif | M | U | Digest's unread counter computes len(items) - last_read_index, counting the last item the user already read as unread
+log | b | wrong-boundary | - | sched | M | - | Availability check compares with <= on both sides, so a meeting ending at 10:00 and one starting at 10:00 are reported as a clash
+log | b | mutable-default-argument | - | cms | S | U | Audit record factory declares timestamp=datetime.now() as a default argument, so every record created since import carries the server's start time
+err | b | partial-write-no-rollback | - | file | L | - | Export job writes the data file and then its manifest in place; a failure between the two leaves a half-finished export directory that the importer accepts
+err | b | errors-as-null | - | search | M | - | Search client returns an empty list when the backend times out, so the caller caches "no results" for the query for an hour
+sec | b | unsafe-deserialization | - | settings | S | U | Preferences restore endpoint base64-decodes the uploaded blob and hands it to pickle.loads
+perf | b | whole-file-in-memory | - | analytics | S | U | Log summariser calls readlines() on a multi-gigabyte event log only to count the lines that start with one prefix
+test | b | testing-implementation-details | - | ship | M | U | Shipping quote test asserts the exact order of private helper calls through call_args_list, failing on a harmless reorder while passing with a wrong total
+fund | b | variable-scope | - | flags | S | U | Rollout helper assigns enabled_flags = [...] inside a function without `global`, creating a local, so the module-level list other code reads never changes

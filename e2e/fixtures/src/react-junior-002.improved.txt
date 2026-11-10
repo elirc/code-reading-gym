@@ -1,0 +1,28 @@
+import { useEffect, useState } from "react";
+
+interface SessionTimerProps {
+  seconds: number;
+  onExpire: () => void;
+}
+
+export function SessionTimer({ seconds, onExpire }: SessionTimerProps) {
+  const [remaining, setRemaining] = useState(seconds);
+
+  useEffect(() => {
+    if (remaining <= 0) {
+      onExpire();
+      return;
+    }
+    const timer = window.setTimeout(() => setRemaining(remaining - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [remaining, onExpire]);
+
+  const minutes = Math.floor(remaining / 60);
+  const rest = String(remaining % 60).padStart(2, "0");
+
+  return (
+    <p role="timer" aria-live="off">
+      Signing you out in {minutes}:{rest}
+    </p>
+  );
+}

@@ -1,0 +1,27 @@
+# react / senior — smell 9 (ref 7, api 2) · bug 9 (logic 2, errors 2, security 2, perf 2, testing 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | God Comp; Divergent Change | ECH; EF; SP | cms | L | - | ArticleEditor of 280 lines owning autosave, permissions, media upload, validation, keyboard shortcuts and layout, edited for every unrelated feature
+ref | s | Shotgun Surgery; Repeated Switches | RCL | pay | L | - | Payment status is rendered through separate switch statements in badge, row, filter, tooltip and export components, so a new status touches all five
+ref | s | Speculative Generality; Lazy | IF | report | M | O | Generic DataView with render-prop slots, a plugin array and an adapter interface used by exactly one table, plus one-line wrapper hooks
+ref | s | Refused Bequest; Large Class | ECH; MF | sched | L | L | Legacy CalendarView class extends BaseView and overrides half its lifecycle hooks to no-ops while carrying drag, fetch and print logic
+ref | s | Insider Trading | LSU; ENV | chat | M | - | Composer and MessageList coordinate by reading each other's internals through imperative refs and a shared mutable draft object
+ref | s | Global | ENV; LSU | flags | S | O | Module-level mutable flag store read directly by components during render, with a manual forceUpdate bus standing in for subscription
+ref | s | Prop Drilling | MF | settings | M | O | Workspace settings tree drills currentUser, permissions and onSave through six levels; the write-up weighs context, composition and colocated hooks
+api | s | Query and Modifier | SQM | notif | S | - | useNotifications hook whose getUnread() also marks items as seen, so merely rendering the badge changes the inbox
+api | s | Long Parameter List; Flag Argument | IPO; RFA | search | M | - | useTable hook takes eleven positional arguments, four of them booleans, and returns fourteen loosely related values
+ref | c | colocated-state-and-slot-composition | - | inv | L | - | Inventory dashboard composed from feature hooks and slot components, with state colocated beside its consumer and server state left in the query cache
+ref | c | reducer-driven-wizard | - | file | L | - | Multi-step import wizard driven by a reducer over a discriminated step union, so every transition is testable without rendering
+api | c | headless-hook-with-prop-getters | - | geo | M | - | Headless useCombobox hook for place search returning prop getters and state, with controlled and uncontrolled modes expressed in its types
+log | b | race-condition | - | cms | M | - | Autosave hook lets saves overlap; a slower older response resets the saved revision number, so the next edit is rejected as a conflict
+log | b | cache-invalidation | - | bill | S | - | Invoice mutation invalidates the ['invoice', id] query but not the filtered ['invoices', filters] list, whose totals stay stale after an edit
+log | c | external-store-with-cached-snapshot | - | iot | M | T | Telemetry hook on useSyncExternalStore returns the same snapshot object until data changes; looks like missed updates, but a fresh object would loop
+err | b | partial-write-no-rollback | - | inv | M | - | Optimistic stock adjustment writes the cache in onMutate but restores nothing in onError, leaving phantom quantities after a rejected request
+err | b | retry-without-backoff | - | rate | S | - | Polling hook refetches the usage endpoint immediately after every failure from an effect, with no delay growth and no attempt cap
+sec | b | xss-dangerously-set-inner-html | - | search | S | - | Result highlighter wraps matches in <mark> by string replace and injects the title with dangerouslySetInnerHTML, never escaping the title itself
+sec | b | missing-authorization-idor | - | auth | S | - | Route guard checks workspace permission once on mount but not when the id parameter changes, revealing another workspace's admin panel
+sec | c | sanitize-at-the-single-render-site | - | chat | S | T | Message renderer uses dangerouslySetInnerHTML; looks like XSS, but its only input is the output of an allowlist sanitizer called on the same line
+perf | b | missing-memoization | - | analytics | M | - | Analytics dashboard recomputes a heavy percentile aggregation over all events on every keystroke of an unrelated filter input
+perf | b | unbounded-cache | - | file | S | - | Attachment preview hook caches object URLs in a module-level Map and never revokes or evicts them as the user pages through files
+perf | c | split-state-and-dispatch-contexts | - | jobs | M | T | Queue provider exposes state and dispatch through two contexts; looks redundant, but dispatch-only buttons stop re-rendering on every state change
+test | b | over-mocking | - | ship | M | - | Shipment detail test setup mocks the data hook, the router and every child component, so assertions only see mocks and a broken screen passes
+test | c | real-query-client-with-fake-api | - | pay | L | - | Billing portal tests render with a real QueryClient and an in-memory fake API, awaiting visible outcomes for success, failure and retry

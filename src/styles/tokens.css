@@ -1,0 +1,115 @@
+/*
+ * Design tokens. Two blocks, light and dark, with the same names.
+ * src/styles/contrast.test.ts parses this file and fails the build if a text/surface or
+ * pill pair drops below WCAG AA, so change colors here and nowhere else.
+ *
+ * The code surface colors (--code-bg, --code-tint, --code-fg) are NOT defined here: they are set at
+ * runtime from src/code-theme.json (see src/lib/theme.ts) so they match the build-time highlighter exactly.
+ */
+
+:root,
+[data-theme='light'] {
+  /* surfaces: neutral with a slight cool tint */
+  --bg: #f1f4f8;
+  --surface: #ffffff;
+  --surface-2: #e9eef4;
+  --border: #cfd7e1;
+  --border-strong: #7f8b9b;
+  /* text */
+  --text: #18212b;
+  --text-2: #46525f;
+  --text-3: #5a6675;
+  /* the one accent */
+  --accent: #4a3fd0;
+  --accent-hover: #3d33b5;
+  --on-accent: #ffffff;
+  --accent-soft: #e9e7fb;
+  --accent-text: #3b31ad;
+  --focus: #4a3fd0;
+  /* code chrome */
+  --code-ln: #5b6877;
+  --diff-add: #14602f;
+  --diff-del: #9b1c1c;
+  /* notices */
+  --ok-text: #14602f;
+  --err-text: #9b1c1c;
+  /* semantic pills: bug + security red, perf orange, smell amber, design blue, nit + question grey, praise green */
+  --pill-red-bg: #fde8e8;
+  --pill-red-fg: #9b1c1c;
+  --pill-orange-bg: #fdebd8;
+  --pill-orange-fg: #8a3b0a;
+  --pill-amber-bg: #fbf0c4;
+  --pill-amber-fg: #6b4e00;
+  --pill-blue-bg: #e1ecfd;
+  --pill-blue-fg: #1e429f;
+  --pill-grey-bg: #e8ecf1;
+  --pill-grey-fg: #3d4856;
+  --pill-green-bg: #dcf5e4;
+  --pill-green-fg: #14602f;
+  /* gutter markers on the annotated copy */
+  --mark-red: #c02626;
+  --mark-orange: #c2570c;
+  --mark-amber: #a16207;
+  --mark-blue: #1d4ed8;
+  --mark-grey: #64707e;
+  --mark-green: #15803d;
+}
+
+[data-theme='dark'] {
+  --bg: #0d1116;
+  --surface: #161b22;
+  --surface-2: #1f2630;
+  --border: #2c3542;
+  --border-strong: #6b7788;
+  --text: #e6ebf1;
+  --text-2: #b3bdc9;
+  --text-3: #98a3b1;
+  --accent: #a8a0ff;
+  --accent-hover: #bdb7ff;
+  --on-accent: #14122b;
+  --accent-soft: #272450;
+  --accent-text: #bcb6ff;
+  --focus: #a8a0ff;
+  --code-ln: #8792a2;
+  --diff-add: #8fe0a8;
+  --diff-del: #ffb4b0;
+  --ok-text: #8fe0a8;
+  --err-text: #ffb4b0;
+  --pill-red-bg: #4a1a1d;
+  --pill-red-fg: #ffb4b0;
+  --pill-orange-bg: #4a2a10;
+  --pill-orange-fg: #ffc38f;
+  --pill-amber-bg: #423508;
+  --pill-amber-fg: #f5d76a;
+  --pill-blue-bg: #172f57;
+  --pill-blue-fg: #a9c8ff;
+  --pill-grey-bg: #2a323d;
+  --pill-grey-fg: #c5ced9;
+  --pill-green-bg: #12391f;
+  --pill-green-fg: #8fe0a8;
+  --mark-red: #f87171;
+  --mark-orange: #fb923c;
+  --mark-amber: #eab308;
+  --mark-blue: #60a5fa;
+  --mark-grey: #94a3b8;
+  --mark-green: #4ade80;
+}
+
+:root {
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, 'Liberation Mono', monospace;
+  --radius: 8px;
+  --radius-lg: 12px;
+  /* touch target: 44px wherever a finger might be used */
+  --tap: 44px;
+  /* fallbacks until theme.ts applies src/code-theme.json */
+  --code-bg: #fafbfc;
+  --code-tint: #eef2f7;
+  --code-fg: #1f2933;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root {
+    --tap: 36px;
+  }
+}

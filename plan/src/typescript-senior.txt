@@ -1,0 +1,27 @@
+# typescript / senior — smell 9 (ref 7, api 2) · bug 9 (logic 2, errors 2, security 2, perf 2, testing 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | Shotgun Surgery | RCL; MF | cms | L | O | Adding a content block type means touching the union, a validator switch, the renderer map, a migration table and the search extractor
+ref | s | Divergent Change; Large Class | SP; MF | bill | L | - | SubscriptionManager class mixing proration maths, the plan catalogue, a dunning state machine and invoice text formatting, changed for unrelated reasons
+ref | s | Speculative Generality; Lazy | IF | cache | M | O | Cache layer with a generic Strategy<TKey, TValue, TMeta>, pluggable serializers and policy factories, all wrapping a single Map-based LRU
+ref | s | Refused Bequest | MF | jobs | M | - | DelayedQueue extends BaseQueue but throws from peek and reorder, so consumers check instanceof before using half the interface
+ref | s | Insider Trading; Message Chains | MF; ENV | inv | M | - | Allocation and pricing modules reach through each other's exported internals, as in allocator.state.buckets[0].reservations.byOrder
+ref | s | Global | ENV | flags | S | - | Module-level mutable flag registry and current-user variable, changed by setters and read directly by evaluators and test setup
+ref | s | Mixed Levels | EF; SP | file | L | - | Import orchestrator whose top-level function interleaves workflow steps with byte-order-mark stripping, regex column parsing and progress arithmetic
+api | s | any leaking | EF | analytics | M | - | Event SDK core types its plugin hook signatures with any, so payloads lose their types in every module that consumes them
+api | s | Middle Man | IF | notif | S | - | NotificationService whose methods forward one-to-one to ChannelRouter, which forwards again to the provider client
+ref | c | typed-transition-table | - | ship | L | - | Shipment lifecycle state machine with a typed transition table, guards as named predicates and a pure reducer over an exhaustive event union
+ref | c | deliberate-duplication-across-boundaries | - | settings | M | T,O | Two near-identical schemas for stored and API-facing user settings; looks like duplication to merge, but the storage format must evolve independently
+api | c | mapped-event-map-generics | - | chat | M | - | Typed event emitter with a mapped event-map generic, so on and emit payloads are checked and on returns an unsubscribe function
+log | b | race-condition | - | rate | S | - | Async token bucket reads the stored count, awaits the store, then writes count minus one, so concurrent acquires all spend the same token
+log | b | cache-invalidation | - | search | M | - | Suggestion cache is cleared when a document is added but not when one is deleted or renamed, so it keeps suggesting titles that no longer exist
+log | c | promise-chain-mutex | - | jobs | M | T | Mutex replaces its tail promise before awaiting the previous one; looks racy, but the swap is synchronous so waiters queue in order
+err | b | partial-write-no-rollback | - | inv | M | - | Warehouse transfer applies debit and credit through two awaited store calls; when the credit rejects, the debit stays and stock vanishes
+err | b | unhandled-promise-rejection | - | iot | L | - | Telemetry batcher starts flush() from a timer without awaiting or catching it, so a rejected upload goes unhandled and the batch is lost
+sec | b | weak-token-comparison | - | auth | S | - | Signature verifier compares bytes only up to the provided signature's length, so a one-byte prefix or an empty value verifies
+sec | b | missing-authorization-idor | - | cms | M | - | Document access policy checks the user's role in their own workspace but never compares it with the document's workspace id
+sec | c | parsed-url-origin-allowlist | - | auth | S | - | Redirect target validator parses with URL against a fixed base and compares the origin to an allowlist, covering backslash and protocol-relative input
+perf | b | unbounded-cache | - | geo | S | - | Geohash neighbour memoizer stores every computed cell in a Map with no eviction, so long-running routing workers grow until restarted
+perf | b | premature-memoization | - | report | S | - | Aggregation helper memoized on its first argument only, so a second call with a different date range returns the first range's totals
+perf | c | map-insertion-order-lru | - | cache | S | T | LRU cache deletes and re-inserts a key on every read; looks wasteful, but Map keeps insertion order and both operations are constant time
+test | b | testing-implementation-details | - | pay | M | - | Exported verifier for a payment state machine spies on the order of private transition calls, so a wrong final state passes and a harmless refactor fails
+test | c | seeded-invariant-checks | - | sched | L | - | Seeded generator and invariant checker for an interval-merge utility, checking idempotence, coverage and ordering over many generated cases

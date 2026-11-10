@@ -1,0 +1,54 @@
+# typescript / mid — slots 026-075 (amendment A1). Each block is one 25-slot recipe.
+# topic | kind | primary | refactorings | domain | length | flags | brief
+== block 026-050
+ref | s | Boolean Soup | IDU | pay | L | - | Checkout state object with isPaying, isPaid, isFailed and isRefunding booleans plus nullable error and receipt fields that only some combinations make valid
+ref | s | Primitive Obsession | RPO | sched | M | - | Durations travel through the scheduler as plain numbers, minutes in some functions and milliseconds in others, with * 60000 scattered about
+ref | s | Feature Envy; Message Chains | MF | bill | M | - | formatInvoiceLine reaches through line.product.category.taxRule.rate and line.invoice.customer.region to do the tax arithmetic itself
+ref | s | Flag Argument | RFA | search | S | - | search(query, true, false, true), where the three flags mean fuzzy, includeArchived and highlight
+ref | s | Repeated Switches | RCL | notif | L | - | Notification kind union is switched over in the title, body, icon, priority and deep-link functions, each repeating all seven cases
+ref | s | Temporary Field | SP | file | M | - | CsvParser class has currentRow, pendingQuote and errorsSoFar fields that only parse() sets, and other methods read them as undefined before it runs
+ref | s | Global | ENV | rate | M | - | Rate limiter module exports its mutable buckets Map and config object, which three other modules then change directly
+ref | s | Long Function; Mixed Levels | EF; SP | inv | L | - | reconcileInventory mixes the reconciliation steps with index arithmetic, string padding for the log and a hand-rolled deep comparison
+api | s | any leaking | EF | cms | S | - | Content transformer's public function accepts and returns any, so each of its six callers adds unchecked casts of its own
+ref | c | parse-unknown-once-at-the-boundary | - | settings | M | - | Settings boundary parses unknown input with a zod schema once and passes only the inferred type to the functions inside
+api | c | overloads-for-single-and-batch | - | geo | S | - | Geocode function with two overloads, one address in and one result out or an array in and an array out, leaving callers no union to unpick
+log | c | closure-state-per-factory-call | - | jobs | S | T | createSequence returns a function that increments a captured counter; looks like every sequence shares one counter, but each call captures its own
+err | c | backoff-with-abort-and-retry-predicate | - | iot | L | - | Retry helper with capped exponential backoff, injected sleep and jitter, an AbortSignal and a predicate that decides which errors are worth retrying
+perf | c | linear-scan-over-a-handful | - | flags | S | T | Flag lookup uses Array.find over the definitions instead of a Map; looks slow, but there are under ten definitions, read once per request
+test | c | data-builders-with-overrides | - | bill | L | - | Test data builders for invoices with sensible defaults and override objects, plus cases that state only the fields each one depends on
+fund | c | generic-group-by-preserving-order | - | analytics | M | - | groupBy utility generic over the item and a key selector, returning a Map in first-seen order with types that flow through to callers
+log | b | async-ordering | - | search | M | - | Typeahead controller awaits each fetch and assigns its result unconditionally, so a slow response for "re" overwrites the results for "react"
+log | b | falsy-zero | - | geo | S | - | Coordinate validator rejects input with if (!lat || !lng), so every point on the equator or the prime meridian is reported as missing
+log | b | off-by-one | - | pay | M | - | Payment retry loop runs while attempt <= maxRetries starting from zero, making one more charge attempt than the configuration allows
+err | b | unhandled-promise-rejection | - | notif | L | - | Dispatcher maps recipients to send() promises and neither awaits nor collects them, so one rejected send becomes an unhandled rejection
+err | b | partial-write-no-rollback | - | settings | M | - | Bulk preference update writes keys to the store one by one; when the fourth write throws, the first three stay applied behind a plain error
+sec | b | path-traversal | - | file | S | - | resolveUpload glues the uploads root and the client's file name together as strings and never normalises, so "../" climbs out of the root
+sec | b | missing-authorization-idor | - | chat | M | - | canEditMessage confirms the user belongs to some channel but not that the message sits in a channel they belong to
+perf | b | unbounded-cache | - | cms | S | - | Markdown render cache keeps every rendered revision in a Map keyed by content hash and never deletes an entry
+test | b | over-mocking | - | ship | M | - | Exported test double for the shipping client returns exactly the totals the cases expect, so the suite passes whatever the rate calculator computes
+== block 051-075
+ref | s | Enum vs | RCL | jobs | S | - | JobPriority is a numeric enum compared against raw 0, 1 and 2 in the code, while the JSON payloads it models carry "low" and "high"
+ref | s | Data Clumps; Long Parameter List | IPO | report | M | - | Chart helpers hand width, height, marginTop, marginLeft and scale to each other as five loose arguments through four layers of calls
+ref | s | Optional-Everything | IDU | auth | M | - | Session type keeps userId, guestId, token and expiresAt all optional so that one shape covers anonymous, guest and signed-in visitors
+ref | s | Middle Man; Lazy | IF | cache | S | - | CacheManager class whose methods each call the same-named method on an inner CacheStore, which in turn wraps a Map
+ref | s | Query and Modifier | SQM | chat | S | - | getUnreadCount(channel) returns the count and also resets the channel's unread marker, so calling it twice gives two different answers
+ref | s | Duplicated Code | EF | ship | L | - | Rate calculators for three carriers are near-copies sharing the zone lookup, dimensional-weight formula and rounding, each with one different surcharge
+ref | s | Unsafe as | EF | pay | L | - | Webhook handler asserts event.data as ChargeEvent after checking only event.type and puts non-null assertions on every nested field
+api | s | Mysterious Name | RN | inv | M | - | findItem returns an item, null or undefined or throws depending on the path taken, and siblings getItem and fetchItem differ in ways the names hide
+test | s | Global | ENV; IPO | analytics | M | - | Sampling function calls Math.random() and Date.now() directly, so its test can only loop a thousand times and accept a rough percentage
+ref | c | union-state-with-one-reducer | - | file | L | - | Upload state as a discriminated union with a single reducer and a describe function, every state carrying only the fields it needs
+ref | c | narrow-export-surface-with-branded-units | - | geo | M | - | Geofence module exposes three functions over a branded Meters type and a readonly Circle, keeping its helpers private to the file
+api | c | satisfies-keeps-flag-names-literal | - | flags | S | - | Flag definitions declared with satisfies so their keys stay literal, and an isEnabled function that only accepts a known flag name
+log | c | deliberate-fire-and-forget-with-catch | - | settings | M | T | Audit call is prefixed with void and has its own catch; looks like a forgotten await, but saving settings must not wait on auditing
+err | c | all-settled-with-aggregate-error | - | notif | L | - | Fan-out sender uses Promise.allSettled, returns the sent and failed lists and throws an AggregateError only when every delivery failed
+sec | c | escape-every-interpolation | - | cms | S | - | HTML snippet builder escapes each interpolated value through one tagged template function and offers no raw-insert path
+perf | c | nested-loops-with-fixed-bounds | - | sched | M | T | Heatmap builder runs a loop inside a loop; looks quadratic, but the bounds are the fixed seven days and twenty-four hours
+log | b | aliasing-shared-mutation | - | cms | M | - | Undo history pushes the same draft object on every change and keeps mutating it, so every history entry shows the latest text
+log | b | wrong-boundary | - | rate | M | - | Window pruning keeps timestamps with t >= now - windowMs, so a request made exactly one window ago still counts against the limit
+log | b | float-money | - | bill | S | - | Split-bill helper rounds each share with Math.round(total / n * 100) / 100, so 10.00 split three ways adds up to 9.99
+err | b | swallowed-exception | - | jobs | L | - | Worker attaches .catch(() => {}) to each handler promise "to avoid noise", so jobs whose handler failed are still marked complete
+err | b | errors-as-null | - | flags | M | - | Config getter returns undefined for a missing key and for a value that failed validation alike, so a mistyped rollout percentage silently turns the feature off
+sec | b | prototype-pollution | - | analytics | M | - | setPath(event, path, value) walks any dotted path taken from the request, including "__proto__.isAdmin", writing onto the shared prototype
+perf | b | n-plus-one-query | - | ship | L | - | Order enricher awaits repository.getCustomer(id) inside a for loop, once per order, although the repository offers a batched getCustomers
+test | b | asserts-nothing | - | search | S | - | expectSorted helper returns the result of its comparison instead of asserting it, and every caller ignores the return value
+fund | b | iteration-protocol | - | iot | S | - | Reading smoother loops with for...in over an array, receiving string indexes, so its i + 1 lookup builds "01" and reads undefined

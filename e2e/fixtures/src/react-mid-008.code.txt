@@ -1,0 +1,64 @@
+import { useEffect, useState } from "react";
+
+export interface Order {
+  id: string;
+  customer: string;
+  status: "open" | "packed" | "shipped";
+  totalCents: number;
+}
+
+interface OrderTableProps {
+  orders: Order[];
+  onSelect: (id: string) => void;
+}
+
+export function OrderTable({ orders, onSelect }: OrderTableProps) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<Order["status"] | "all">("all");
+  const [visible, setVisible] = useState<Order[]>(orders);
+  const [totalCents, setTotalCents] = useState(0);
+
+  useEffect(() => {
+    const needle = query.trim().toLowerCase();
+    setVisible(
+      orders.filter(
+        (order) =>
+          (status === "all" || order.status === status) &&
+          order.customer.toLowerCase().includes(needle),
+      ),
+    );
+  }, [orders, query, status]);
+
+  useEffect(() => {
+    setTotalCents(visible.reduce((sum, order) => sum + order.totalCents, 0));
+  }, [visible]);
+
+  return (
+    <section aria-label="Orders">
+      <input
+        type="search"
+        value={query}
+        placeholder="Filter by customer"
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <option value="all">All</option>
+        <option value="open">Open</option>
+        <option value="packed">Packed</option>
+        <option value="shipped">Shipped</option>
+      </select>
+      <p>
+        {visible.length} orders, {(totalCents / 100).toFixed(2)} total
+      </p>
+      <ul>
+        {visible.map((order) => (
+          <li key={order.id}>
+            <button type="button" onClick={() => onSelect(order.id)}>
+              {order.customer}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

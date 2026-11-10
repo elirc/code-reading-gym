@@ -1,0 +1,7 @@
+# Shared ruff config for original.py / improved.py of every Python snippet (npm run verify).
+# Default rule set (pyflakes + the pycodestyle error subset): real mistakes, not style opinions.
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = ["E4", "E7", "E9", "F"]

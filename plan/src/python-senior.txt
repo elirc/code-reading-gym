@@ -1,0 +1,27 @@
+# python / senior — smell 9 (ref 7, api 2) · bug 9 (logic 2, errors 2, security 2, perf 2, testing 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | Shotgun Surgery | MF; RCL | notif | L | - | Adding a notification channel means editing an enum, a template map, a rate table, a serializer and a retry policy in five sections of the module
+ref | s | Divergent Change | SP; MF | bill | L | O | InvoiceService class that gets edited for tax rule changes, PDF layout tweaks, the dunning schedule and ledger export alike
+ref | s | Speculative Generality | IF | flags | M | O | Flag evaluation engine with an abstract StrategyFactory, plugin registry and hook points, although only a percentage rollout strategy ever registers
+ref | s | Large Class | EF; MF; CFC | jobs | L | - | scheduler.py owns cron parsing, the job registry, retry bookkeeping, worker heartbeats and admin table formatting behind module-level functions
+ref | s | Insider Trading | MF; ENV | cache | M | - | Cache warmer and cache store modules read and write each other's underscore-prefixed dicts and lock instead of going through an interface
+ref | s | Kitchen | MF | cms | L | U | utils.py mixing slugify, storage key builders, date parsing, a retry decorator and permission checks, imported by every CMS module
+ref | s | Mutable Class; Global | ENV | iot | M | - | Device gateway classes declare handlers = [] and stats = {} at class level; it works only because one gateway exists per process
+api | s | Refused Bequest | MF | file | M | - | ReadOnlyArchiveStorage subclasses Storage but raises NotImplementedError from save and delete, so exporters guard calls with hasattr and try/except
+api | s | Middle Man | IF | pay | M | O | PaymentGatewayFacade whose twenty methods each forward unchanged to the provider client, adding at most a renamed parameter
+ref | c | protocol-port-with-adapters | - | geo | L | - | Geocoding service behind a small Protocol, with a provider adapter, typed errors and a caching decorator composed at the edge
+ref | c | pure-steps-with-io-at-the-edge | - | analytics | M | - | Event enrichment pipeline as a tuple of pure step functions over frozen dataclasses, with all I/O confined to one runner
+api | c | typed-result-with-per-item-failures | - | search | M | - | Search indexing API that returns a typed IndexResult listing per-document failures, takes keyword-only options and documents reindex as idempotent
+log | b | race-condition | - | inv | S | U | Threaded stock reservation checks availability and then decrements in separate statements without a lock, overselling under concurrent requests
+log | b | cache-invalidation | - | settings | S | - | Settings service caches preferences under the user id, but update() evicts a key built from the email, so stale preferences keep being served
+log | c | lazy-refill-from-monotonic-clock | - | rate | S | T | Token bucket has no background refill thread; looks like tokens never return, but each acquire tops up from elapsed monotonic time first
+err | b | retry-without-idempotency | - | pay | M | - | Payout worker retries a timed-out provider POST without an idempotency key, so a slow first attempt that succeeded is paid twice
+err | b | lost-stack-trace | - | report | S | - | Report export task catches provider errors in a thread pool and raises RuntimeError(str(exc)) without chaining, erasing the type and traceback
+sec | b | unsafe-deserialization | - | jobs | M | U | Job queue consumer unpickles task payloads taken from a shared broker stub, so whoever can enqueue chooses what gets called
+sec | b | weak-token-comparison | - | auth | S | U | API token check written as `provided in expected` instead of a constant-time equality, so any substring of the token, even empty, authenticates
+sec | c | bound-params-and-allowlisted-identifiers | - | chat | S | T | Message search query uses an f-string for ORDER BY; looks injectable, but the column comes from an allowlist and every value is bound
+perf | b | unbounded-cache | - | geo | S | U | Reverse-geocode client memoizes results in a module dict keyed by raw float coordinates, which grows without bound and almost never hits
+perf | b | whole-file-in-memory | - | file | S | U | Export uploader calls read() on a multi-gigabyte file to hash it before streaming the upload, instead of hashing in chunks
+perf | c | groupby-on-presorted-cursor | - | iot | M | T | Telemetry rollup streams rows through itertools.groupby without sorting; looks like split groups, but the query orders by device and memory stays flat
+test | b | over-mocking | - | notif | M | U | Digest scheduler test patches repository, clock, renderer and sender, then asserts the mocks were called; it still passes with the due-date filter inverted
+test | c | one-contract-suite-for-fake-and-real | - | sched | L | - | Shared pytest contract suite that runs the same calendar repository cases against the in-memory fake and the SQLite implementation through one fixture

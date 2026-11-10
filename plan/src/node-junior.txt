@@ -1,0 +1,27 @@
+# node / junior — smell 9 (ref 7, api 2) · bug 9 (logic 5, errors 2, security 1, fundamentals 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | Magic Literals | RML | rate | S | J | Express rate-limit middleware with bare 60000, 100 and 429 in its logic and a hard-coded Retry-After of 30
+ref | s | Deep Nesting | GC | file | M | J | CSV upload handler nests its checks for file presence, mime type, size, header row and row count five levels deep before responding
+ref | s | Duplicated Code | EF | inv | L | - | Four Express inventory routes each repeat the same id parsing, not-found response and audit-log call around one differing line
+ref | s | Sync fs | EF | cms | S | J | Page handler calls readFileSync and JSON.parse on the template manifest for every single request
+ref | s | process.env | ENV | notif | M | - | Mailer module reads process.env for host, port, sender and feature toggles inline in six functions, each with its own fallback default
+ref | s | Loops | RLP | analytics | S | J | CLI that tallies events per day with nested for loops, index counters and a hand-rolled sort of the result array
+ref | s | Long Function; Comments | EF; SP | report | L | - | Nightly report CLI whose 160-line main function parses argv, queries, aggregates, formats and writes, divided by step comments
+api | s | Mysterious Name | RN | jobs | S | J | Queue helper exports handle(), process2() and run(d, o, cb2), names that hide enqueue, retry and drain behaviour
+api | s | Long Parameter List | IPO | geo | M | - | findNearby(lat, lng, radius, unit, limit, offset, sort, includeClosed, lang) is called positionally from three routes
+ref | c | thin-handler-one-service-call | - | ship | M | - | Fastify route for creating shipments that validates with a schema, makes one service call and returns explicit status codes
+api | c | consistent-resource-routes-and-errors | - | settings | L | - | Express router for user settings with consistent resource paths, verbs and status codes and a single error response shape
+log | b | missing-await | - | file | M | - | Import CLI calls the async insertRow inside forEach without awaiting, printing its summary and closing the database before rows land
+log | b | off-by-one | - | search | S | J | Search endpoint computes offset as page * limit although pages are one-based, so the first page of results is skipped
+log | b | wrong-boundary | - | sched | M | - | Booking handler tests overlap with <= on both ends, refusing back-to-back appointments that merely touch at the boundary
+log | b | inverted-condition | - | flags | S | J | Flag middleware negates its kill-switch check, so the new checkout is served only when the kill switch is on
+log | b | float-money | - | bill | L | - | Payment reconciliation script compares summed float amounts to the invoice total with ===, reporting correct payments such as 0.1 + 0.2 as mismatched
+log | c | sequential-await-on-purpose | - | pay | M | T | Webhook replay script awaits each delivery inside for...of; looks like a missed Promise.all, but the receiver needs events in order
+err | b | swallowed-exception | - | iot | M | J | Telemetry ingest handler wraps the database insert in try/catch, logs nothing and answers 202 whether or not the reading was stored
+err | b | lost-stack-trace | - | cache | S | - | Cache client wrapper catches store errors and throws new Error('cache failed: ' + err), discarding the original cause and error code
+err | c | one-error-middleware-with-typed-errors | - | chat | L | - | Express chat API with async handlers, a typed HttpError and one error middleware that maps to status codes without leaking internals
+sec | b | path-traversal | - | cms | M | J | Static asset route joins the uploads directory with req.params.name and serves the file, so ../ segments escape the directory
+test | c | in-memory-fake-and-builders | - | inv | L | - | In-memory fake repository and builder functions for inventory tests, with cases for empty stock, duplicate SKUs and boundary quantities
+fund | b | equality-semantics | - | pay | M | - | Idempotency check compares the incoming event id Buffer to stored ones with ===, which never matches, so every webhook is processed again
+fund | c | nullish-default-keeps-zero | - | jobs | S | T | Worker config reads concurrency with ?? rather than ||; looks like a missing guard against 0, but zero deliberately pauses the queue
+fund | c | async-generator-with-cleanup | - | analytics | M | J | Event log reader exposes an async generator over readline, consumed with for await and closing the file in finally

@@ -1,0 +1,218 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import type { Logger } from "pino";
+
+import type { DeliveryStore, PendingDelivery } from "./delivery-store.js";
+import type { Metrics } from "./metrics.js";
+
+export interface WorkerOptions {
+  /** How many deliveries may be in flight at once. */
+  concurrency: number;
+  /** Per-request timeout in milliseconds. */
+  requestTimeoutMs: number;
+  /** Deliveries are abandoned after this many attempts. */
+  maxAttempts: number;
+  /** How long to wait when the queue is empty. */
+  idlePollMs: number;
+  /** Upper bound on the retry delay. */
+  maxBackoffMs: number;
+}
+
+export const DEFAULT_OPTIONS: WorkerOptions = {
+  concurrency: 8,
+  requestTimeoutMs: 10_000,
+  maxAttempts: 8,
+  idlePollMs: 1_000,
+  maxBackoffMs: 15 * 60_000,
+};
+
+const BASE_BACKOFF_MS = 2_000;
+const SIGNATURE_HEADER = "x-webhook-signature";
+const TIMESTAMP_HEADER = "x-webhook-timestamp";
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+export type AttemptOutcome =
+  | { kind: "delivered"; status: number }
+  | { kind: "retry"; reason: string; retryAfterMs?: number }
+  | { kind: "rejected"; status: number };
+
+export function signPayload(secret: string, timestamp: number, body: string): string {
+  const mac = createHmac("sha256", secret);
+  mac.update(`${timestamp}.${body}`);
+  return `v1=${mac.digest("hex")}`;
+}
+
+export function verifySignature(
+  secret: string,
+  timestamp: number,
+  body: string,
+  received: string,
+): boolean {
+  const expected = Buffer.from(signPayload(secret, timestamp, body));
+  const actual = Buffer.from(received);
+  if (expected.length !== actual.length) {
+    return false;
+  }
+  return timingSafeEqual(expected, actual);
+}
+
+export function backoffMs(attempt: number, maxBackoffMs: number, random = Math.random): number {
+  const exponential = BASE_BACKOFF_MS * 2 ** (attempt - 1);
+  const capped = Math.min(maxBackoffMs, exponential);
+  return Math.round(capped / 2 + random() * (capped / 2));
+}
+
+function parseRetryAfter(header: string | null, now: number): number | undefined {
+  if (!header) {
+    return undefined;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, date - now);
+}
+
+export class DeliveryWorker {
+  private readonly inFlight = new Set<Promise<void>>();
+  private readonly shutdown = new AbortController();
+  private loop: Promise<void> | null = null;
+
+  constructor(
+    private readonly store: DeliveryStore,
+    private readonly metrics: Metrics,
+    private readonly log: Logger,
+    private readonly options: WorkerOptions = DEFAULT_OPTIONS,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  start(): void {
+    if (this.loop) {
+      throw new Error("worker already started");
+    }
+    this.loop = this.run();
+  }
+
+  /** Stop claiming work, then wait for in-flight deliveries to settle. */
+  async stop(): Promise<void> {
+    this.shutdown.abort();
+    await this.loop;
+    await Promise.allSettled(this.inFlight);
+  }
+
+  private async run(): Promise<void> {
+    const { signal } = this.shutdown;
+    while (!signal.aborted) {
+      const capacity = this.options.concurrency - this.inFlight.size;
+      if (capacity <= 0) {
+        await Promise.race(this.inFlight);
+        continue;
+      }
+
+      const claimed = await this.store.claim(capacity, this.now());
+      if (claimed.length === 0) {
+        await this.idle(signal);
+        continue;
+      }
+
+      for (const delivery of claimed) {
+        const task = this.process(delivery).finally(() => {
+          this.inFlight.delete(task);
+        });
+        this.inFlight.add(task);
+      }
+    }
+  }
+
+  private async idle(signal: AbortSignal): Promise<void> {
+    try {
+      await sleep(this.options.idlePollMs, undefined, { signal });
+    } catch (error) {
+      if (!signal.aborted) {
+        throw error;
+      }
+    }
+  }
+
+  private async process(delivery: PendingDelivery): Promise<void> {
+    const attempt = delivery.attempts + 1;
+    const startedAt = this.now();
+    let outcome: AttemptOutcome;
+    try {
+      outcome = await this.attempt(delivery);
+    } catch (error) {
+      outcome = { kind: "retry", reason: describeError(error) };
+    }
+    this.metrics.observeAttempt(outcome.kind, this.now() - startedAt);
+
+    switch (outcome.kind) {
+      case "delivered":
+        await this.store.markDelivered(delivery.id, attempt, outcome.status);
+        return;
+      case "rejected":
+        this.log.warn(
+          { deliveryId: delivery.id, endpointId: delivery.endpointId, status: outcome.status },
+          "endpoint rejected webhook; not retrying",
+        );
+        await this.store.markFailed(delivery.id, attempt, `http ${outcome.status}`);
+        return;
+      case "retry": {
+        if (attempt >= this.options.maxAttempts) {
+          this.log.error(
+            { deliveryId: delivery.id, endpointId: delivery.endpointId, attempt },
+            "webhook abandoned after max attempts",
+          );
+          await this.store.markFailed(delivery.id, attempt, outcome.reason);
+          return;
+        }
+        const computed = backoffMs(attempt, this.options.maxBackoffMs);
+        const delay = Math.max(computed, outcome.retryAfterMs ?? 0);
+        await this.store.reschedule(delivery.id, attempt, this.now() + delay, outcome.reason);
+        return;
+      }
+    }
+  }
+
+  private async attempt(delivery: PendingDelivery): Promise<AttemptOutcome> {
+    const timestamp = Math.floor(this.now() / 1000);
+    const response = await fetch(delivery.url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(this.options.requestTimeoutMs),
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "acme-webhooks/2",
+        "idempotency-key": delivery.id,
+        [TIMESTAMP_HEADER]: String(timestamp),
+        [SIGNATURE_HEADER]: signPayload(delivery.secret, timestamp, delivery.body),
+      },
+      body: delivery.body,
+    });
+    // Drain the body so the connection can be reused by the agent.
+    await response.arrayBuffer();
+
+    if (response.ok) {
+      return { kind: "delivered", status: response.status };
+    }
+    if (RETRYABLE_STATUS.has(response.status)) {
+      return {
+        kind: "retry",
+        reason: `http ${response.status}`,
+        retryAfterMs: parseRetryAfter(response.headers.get("retry-after"), this.now()),
+      };
+    }
+    return { kind: "rejected", status: response.status };
+  }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.name === "TimeoutError" ? "timeout" : error.message;
+  }
+  return String(error);
+}

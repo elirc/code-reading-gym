@@ -1,0 +1,27 @@
+# node / mid — smell 9 (ref 7, api 1, testing 1) · bug 9 (logic 3, errors 2, security 2, perf 1, testing 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | Fat Route | EF; SP | bill | L | - | Express POST /invoices handler validates the body, computes totals, runs three queries, renders an email and shapes the response, all inline
+ref | s | Callback | EF | file | L | J | Export job mixes fs callbacks, util.promisify, hand-written new Promise wrappers and async/await in one flow with two error conventions
+ref | s | Swallowed | EF | iot | M | J | Telemetry archiver chains .pipe() through gunzip and a transform with empty or missing 'error' listeners on the intermediate streams
+ref | s | Primitive Obsession; Data Clumps | RPO; IPO | geo | M | - | Geofence service passes lat, lng, radiusMeters and a unit string loose through handlers and helpers, re-parsing them from the query each time
+ref | s | Repeated Switches | RCL; RCP | notif | L | - | Notification worker switches on channel type in its send, format, throttle and receipt functions, each listing the same four cases
+ref | s | Temporary Field | SP; IPO | report | M | - | ReportJob class assigns this.cursor, this.buffer and this.partial only inside run(), leaving them undefined for every other method
+ref | s | Query and Modifier | SQM | jobs | S | J | nextJob() returns the oldest pending job but also locks it and bumps attempts, so the admin peek endpoint steals work from workers
+api | s | Flag Argument | RFA | cache | S | - | cache.get(key, true, false), where positional booleans mean refresh-on-miss and allow-stale across a dozen call sites
+test | s | Config Read | ENV; IPO | sched | M | - | Reminder scheduler reads the clock, the config module and a singleton mailer inside its functions, so tests must patch globals to run it
+ref | c | injected-repository-behind-thin-routes | - | search | M | - | Fastify search plugin with schema-validated routes delegating to a service that receives its repository by injection
+ref | c | stream-pipeline-with-backpressure | - | file | M | J | CSV export built on stream.pipeline with an async generator transform, propagating errors and honouring backpressure end to end
+api | c | config-parsed-once-and-frozen | - | settings | S | - | Config module parses process.env once with zod, exports a frozen typed object and fails fast at startup on bad values
+log | c | promise-all-preserves-input-order | - | analytics | S | J,T | Event enricher maps ids to async lookups and zips the Promise.all results by index; looks order-dependent, but results follow input order
+err | c | graceful-shutdown-with-deadline | - | jobs | L | - | Queue worker with graceful shutdown that stops intake on SIGTERM, awaits in-flight jobs up to a deadline and exits non-zero on failure
+perf | c | sync-read-at-module-load | - | cms | S | J,T | Template module calls readFileSync at import time; looks like blocking the event loop, but it runs once before the server listens
+fund | c | fresh-defaults-per-call | - | settings | S | J | Default settings factory returns a structuredClone per tenant, so per-request mutation of nested defaults never leaks between tenants
+log | b | async-ordering | - | chat | M | - | Chat persistence handler assigns sequence numbers as concurrent inserts resolve instead of in arrival order, scrambling the stored history
+log | b | stale-closure | - | flags | M | J | Flag middleware factory captures the flags object once; the background refresh reassigns the module variable, but handlers keep evaluating the old snapshot
+log | b | timezone-date-math | - | sched | M | - | Reminder job computes tomorrow's 09:00 by adding 24 hours of milliseconds to today's, drifting by an hour across daylight-saving changes
+err | b | unhandled-promise-rejection | - | pay | M | - | Webhook route answers 200 and then calls the async processEvent without a catch, so a failing handler becomes an unhandled rejection
+err | b | partial-write-no-rollback | - | inv | L | - | Order placement decrements stock, inserts the order and then its lines as separate node:sqlite statements, so a failing line leaves stock reduced
+sec | b | sql-injection | - | report | M | J | Report endpoint interpolates the sort column and direction from the query string straight into ORDER BY against node:sqlite
+sec | b | missing-authorization-idor | - | chat | L | - | Fastify route GET /conversations/:id/messages verifies the JWT but never checks that the caller is a participant in that conversation
+perf | b | blocking-event-loop | - | auth | S | - | Login handler derives the password hash with pbkdf2Sync inside the request, so no timer or other request runs until it finishes
+test | b | flaky-time-dependent-test | - | auth | S | J | Test fixture module stamps the session expiresAt from the real clock at import time, so suites that outlast the TTL see expired sessions

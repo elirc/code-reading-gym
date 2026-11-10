@@ -1,0 +1,27 @@
+# react / junior — smell 9 (ref 7, api 2) · bug 9 (logic 4, errors 2, security 1, testing 1, fundamentals 1) · clean 7
+# topic | kind | primary | refactorings | domain | length | flags | brief
+ref | s | List Keys | EF | chat | S | - | Append-only message list renders rows with key={index} and per-row draft state; fine today, fragile once rows can be removed or reordered
+ref | s | Derived State | DIS | inv | S | - | Stock table keeps filteredItems in state and recomputes it in an effect whenever the items or the search text change
+ref | s | Magic Literals | RML | rate | S | - | API quota meter component with bare 0.8, 0.95 and 5000 thresholds and hex colours written inline in the JSX
+ref | s | Duplicated Code | ECH | notif | M | L | Legacy class NotificationBell repeats one fetch-and-setState block in componentDidMount and componentDidUpdate; the exercise converts it to a function component
+ref | s | Deep Nesting | DC; EF | ship | M | - | Order tracking card whose JSX nests ternaries four deep to choose among loading, error, delayed, delivered and empty views
+ref | s | Loops; Dead Code | RLP | report | L | - | Report table builds its row elements with for loops pushing into arrays, beside an unused sort handler and a branch that can never be true
+ref | s | Long Function; Comments | EF | settings | L | - | Profile settings form written as one 180-line component, with section comments separating avatar, password, notification and danger-zone markup
+api | s | Boolean Prop | IDU | file | M | - | Upload button accepts primary, secondary, danger, small, large, loading and iconOnly booleans, several of which contradict each other
+api | s | Mysterious Name; Long Parameter List | RN; IPO | search | S | - | useData hook takes seven positional arguments named q, f, p, s, cb, opt and flag and returns a five-element tuple
+ref | c | small-presentational-components | - | cms | L | - | Article card list split into small typed presentational components with stable keys and values derived during render
+api | c | controlled-value-onchange-contract | - | sched | L | - | Date range picker with a controlled value and onChange API, typed props and no internal copy of the parent's state
+log | b | missing-await | - | settings | M | - | Save handler calls the async validate() without await and tests the returned promise for truthiness, so invalid settings are always saved
+log | b | falsy-zero | - | inv | S | - | Stock badge renders {count && <Badge />}, printing a literal 0 on the page when nothing is in stock
+log | b | wrong-boundary | - | chat | M | - | Chat composer's character counter flags over-limit when length >= max, blocking a message that is exactly at the limit
+log | b | off-by-one | - | search | M | - | Results pager disables Next when page >= totalPages - 1 although pages are one-based, so the last page is unreachable
+log | c | ref-read-inside-mount-effect | - | iot | M | T | Live gauge subscribes once with empty deps and reads its threshold from a ref; looks like a stale closure, but the ref is refreshed each render
+log | c | functional-updaters-with-clamping | - | bill | L | - | Invoice line editor whose quantity steppers use functional state updaters and clamping, with totals computed during render
+err | b | swallowed-exception | - | pay | L | - | Payment form's submit handler catches the failed request, only logs it and falls through to the success screen
+err | b | errors-as-null | - | geo | M | - | Location hook returns null both while loading and after permission is denied, so the map component shows its spinner forever
+err | c | explicit-status-union-for-async-ui | - | flags | M | - | Feature flag list that models loading, error with retry, empty and loaded as one status union and renders each explicitly
+sec | b | xss-dangerously-set-inner-html | - | cms | S | - | Comment preview passes user-typed text to dangerouslySetInnerHTML after replacing only newlines with <br>
+test | b | asserts-nothing | - | file | M | - | Testing-library helper expectToast calls screen.findByText without awaiting or returning it, so it passes whether or not the export toast appears
+fund | b | immutability-violation | - | jobs | M | - | Job list pauses a job by mutating the item in place and calling setJobs(jobs) with the same array, so React skips the re-render
+fund | c | copy-before-sort | - | analytics | S | T | Top-pages panel sorts [...pages] on every render; looks wasteful, but sorting the prop in place would mutate the parent's state
+fund | c | explicit-zero-and-empty-rendering | - | cache | S | - | Cache statistics panel renders counts with explicit comparisons and nullish coalescing, so zero hits and empty labels display correctly

@@ -1,0 +1,64 @@
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from enum import Enum
+
+
+class Speed(Enum):
+    STANDARD = "standard"
+    EXPRESS = "express"
+
+
+class Zone(Enum):
+    DOMESTIC = "domestic"
+    NEIGHBOR = "neighbor"
+    INTERNATIONAL = "international"
+
+
+@dataclass(frozen=True)
+class Rate:
+    base: Decimal
+    per_kg: Decimal
+
+
+@dataclass(frozen=True)
+class Order:
+    country: str
+    subtotal: Decimal
+    total_weight_kg: Decimal
+
+
+RATES = {
+    (Zone.DOMESTIC, Speed.STANDARD): Rate(Decimal("5.00"), Decimal("0.75")),
+    (Zone.DOMESTIC, Speed.EXPRESS): Rate(Decimal("12.00"), Decimal("1.50")),
+    (Zone.NEIGHBOR, Speed.STANDARD): Rate(Decimal("9.00"), Decimal("1.10")),
+    (Zone.NEIGHBOR, Speed.EXPRESS): Rate(Decimal("20.00"), Decimal("2.25")),
+    (Zone.INTERNATIONAL, Speed.STANDARD): Rate(Decimal("15.00"), Decimal("2.00")),
+    (Zone.INTERNATIONAL, Speed.EXPRESS): Rate(Decimal("35.00"), Decimal("4.00")),
+}
+NEIGHBORS = {"CA", "MX"}
+FREE_SHIPPING_THRESHOLD = Decimal("100")
+MEMBER_DISCOUNT = Decimal("0.9")
+
+
+def zone_for(country: str) -> Zone:
+    if country == "US":
+        return Zone.DOMESTIC
+    if country in NEIGHBORS:
+        return Zone.NEIGHBOR
+    return Zone.INTERNATIONAL
+
+
+def ships_free(subtotal: Decimal, zone: Zone, speed: Speed, is_member: bool) -> bool:
+    domestic_standard = zone is Zone.DOMESTIC and speed is Speed.STANDARD
+    return domestic_standard and (is_member or subtotal > FREE_SHIPPING_THRESHOLD)
+
+
+def shipping_cost(order: Order, speed: Speed, *, is_member: bool) -> Decimal:
+    zone = zone_for(order.country)
+    if ships_free(order.subtotal, zone, speed, is_member):
+        return Decimal("0.00")
+    rate = RATES[(zone, speed)]
+    cost = rate.base + rate.per_kg * order.total_weight_kg
+    if is_member:
+        cost *= MEMBER_DISCOUNT
+    return cost.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
