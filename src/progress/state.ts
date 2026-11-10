@@ -5,6 +5,7 @@
 // records it was missing. Because the merge is monotone, a late or stale copy can never destroy
 // anything.
 import { useSyncExternalStore } from 'react';
+import { createClock, observeRecord, type Clock } from './clock';
 import { createProgressStores, type ProgressStores } from './index';
 import { changedIds, mergeProgress, mergeRecord, sameRecord } from './merge';
 import { emptyMap, isAnswered, type AnswerRecord, type ProgressMap, type SnippetProgress, type SyncStatus } from './types';
@@ -17,6 +18,16 @@ let sync: SyncStatus = 'local';
 let unsubscribers: (() => void)[] = [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+/** Hybrid logical clock: every change time comes from here, and it sees every record that arrives. */
+let clock: Clock = createClock();
+
+function observeMap(incoming: ProgressMap): void {
+  for (const id of Object.keys(incoming)) {
+    const p = incoming[id];
+    if (p) observeRecord(clock, p);
+  }
+  clock.commit();
+}
 
 function setInfo(next: { persistent?: boolean; sync?: SyncStatus }): void {
   const p = next.persistent ?? persistent;
@@ -37,6 +48,7 @@ function withRecord(base: ProgressMap, id: string, p: SnippetProgress): Progress
 
 /** Folds a map that arrived from elsewhere (another tab, the synced store, an import) into memory. */
 function absorb(incoming: ProgressMap): string[] {
+  observeMap(incoming);
   const merged = mergeProgress(map, incoming);
   const changed = changedIds(map, merged);
   if (changed.length > 0) {
@@ -56,16 +68,25 @@ let lastRemoteSync = 0;
  */
 let remoteRead = false;
 
+/** True while a read of the synced store is in flight: a second one is never stacked on top. */
+let remoteSyncing = false;
+
 async function syncRemote(s: ProgressStores): Promise<void> {
   const remote = s.remote;
-  if (!remote) return;
+  if (!remote || remoteSyncing) return;
+  remoteSyncing = true;
   lastRemoteSync = Date.now();
   let remoteMap: ProgressMap;
   try {
     remoteMap = await remote.load();
   } catch {
-    if (stores === s) setInfo({ sync: 'unavailable' });
+    if (stores === s) {
+      setInfo({ sync: 'unavailable' });
+      lastRemoteSync = 0; // a failed or timed-out read is retried on the next focus / visible, not a minute later
+    }
     return;
+  } finally {
+    remoteSyncing = false;
   }
   if (stores !== s) return;
   remoteRead = true;
@@ -109,6 +130,7 @@ export async function initProgress(s: ProgressStores = createProgressStores()): 
     fromLocal = emptyMap();
   }
   if (stores !== s) return; // superseded by a later init (tests)
+  observeMap(fromLocal);
   map = mergeProgress(map, fromLocal);
   loaded = true;
   emit();
@@ -117,6 +139,22 @@ export async function initProgress(s: ProgressStores = createProgressStores()): 
   if (s.remote?.subscribe) {
     const remote = s.remote;
     unsubscribers.push(remote.subscribe!(() => stores === s && remote.status && setInfo({ sync: remote.status })));
+  }
+  // The synced store reads each document before it writes it. When that read finds something this
+  // tab had not seen (another device's reveal, note, ...), the merged record comes back here.
+  if (s.remote?.onRecord) {
+    unsubscribers.push(
+      s.remote.onRecord((id, record) => {
+        if (stores !== s) return;
+        const incoming = emptyMap();
+        incoming[id] = record;
+        if (absorb(incoming).length > 0) {
+          const merged = emptyMap();
+          merged[id] = map[id]!;
+          void saveLocalMany(s, merged);
+        }
+      }),
+    );
   }
   // The synced store is never waited for: it is merged in when (and if) it answers.
   void syncRemote(s);
@@ -146,22 +184,19 @@ function persist(id: string, p: SnippetProgress): void {
   if (remoteRead) void s.remote?.save(id, p).catch(() => undefined);
 }
 
-// Strictly increasing within a page load, so two changes made in the same millisecond still order.
-let lastStamp = 0;
-function nowIso(): string {
-  lastStamp = Math.max(Date.now(), lastStamp + 1);
-  return new Date(lastStamp).toISOString();
-}
 
 /** Applies a change to one record. `change` receives the previous record and the current time. */
 function mutate(id: string, change: (prev: SnippetProgress | undefined, now: string) => SnippetProgress | null): void {
   const prev = map[id];
-  const now = nowIso();
+  // Later than the wall clock AND later than every change this device has seen (clock.ts), so a
+  // change made after seeing another one always wins over it, even with a slow clock.
+  const now = clock.stamp();
   const proposed = change(prev, now);
   if (!proposed) return;
   // Going through the merge keeps every mutation monotone, whatever the caller built.
   const next = prev ? mergeRecord(prev, proposed) : proposed;
   if (sameRecord(prev, next)) return;
+  clock.commit();
   map = withRecord(map, id, next);
   emit();
   persist(id, next);
@@ -199,10 +234,11 @@ export function unlockAnswer(id: string, qid: string): void {
 export function revealSnippet(id: string, answers: Record<string, { value: unknown; correct?: boolean }>): void {
   mutate(id, (prev, now) => {
     const merged: Record<string, AnswerRecord> = { ...prev?.answers };
+    // Every answered question is finalised at the reveal: stamped with the reveal time and marked
+    // final, so an unlock made elsewhere (before or after, on a device that had not seen the reveal)
+    // can never strip it.
     for (const [qid, a] of Object.entries(answers)) {
-      const existing = prev?.answers?.[qid];
-      const at = isAnswered(existing) ? existing.at : now;
-      merged[qid] = a.correct === undefined ? { value: a.value, at } : { value: a.value, correct: a.correct, at };
+      merged[qid] = a.correct === undefined ? { value: a.value, final: true, at: now } : { value: a.value, correct: a.correct, final: true, at: now };
     }
     return { ...base(prev, now), status: 'revealed', ...(Object.keys(merged).length > 0 ? { answers: merged } : {}) };
   });
@@ -221,7 +257,7 @@ export function gradeAnswers(id: string, grades: Record<string, boolean>, stamp:
     for (const [qid, correct] of Object.entries(grades)) {
       const a = answers[qid];
       if (!isAnswered(a) || (a.correct === correct && !stamp)) continue;
-      answers[qid] = { value: a.value, correct, at: stamp ? now : a.at };
+      answers[qid] = { value: a.value, correct, final: true, at: stamp ? now : a.at };
       touched = true;
     }
     if (!touched) return null;
@@ -285,7 +321,9 @@ export function resetProgressForTest(): void {
   unsubscribers = [];
   stores = null;
   remoteRead = false;
+  remoteSyncing = false;
   lastRemoteSync = 0;
+  clock = createClock();
   map = emptyMap();
   loaded = false;
   persistent = true;

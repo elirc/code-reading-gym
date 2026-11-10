@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { TAB_SIZE } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
 import type { DiffLine, Lang, Snippet } from '../types';
-import { LineContent, useWrap } from './CodeView';
+import { copySourceLines, LineContent, useWrap } from './CodeView';
 import { Html, Segmented } from './ui';
 
 const MARKER = /<div[^>]*\bdata-crg-improved\b[^>]*>\s*<\/div>/i;
@@ -12,16 +12,17 @@ const LEADING_HEADING = /^\s*<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>\s*/i;
 
 type Mode = 'improved' | 'diff' | 'original';
 
-function PlainCode({ lines, label, lang }: { lines: string[]; label: string; lang: Lang }) {
+function PlainCode({ lines, source, label, lang }: { lines: string[]; source: string; label: string; lang: Lang }) {
   const prefs = usePrefs();
   const wrap = useWrap();
+  const sourceLines = useMemo(() => source.split('\n'), [source]);
   return (
     <div className={`code-scroll code-embedded${wrap ? ' is-wrap' : ''}`} style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize: TAB_SIZE[lang] }} role="region" aria-label={label} tabIndex={0}>
-      <div className="code-body">
+      <div className="code-body" onCopy={(e) => copySourceLines(e, sourceLines)}>
         {lines.map((html, i) => (
-          <div key={i} className="cl">
+          <div key={i} className="cl" data-line={i + 1}>
             <span className="ln">{i + 1}</span>
-            <LineContent html={html} />
+            <LineContent html={html} tabSize={TAB_SIZE[lang]} />
           </div>
         ))}
       </div>
@@ -71,7 +72,7 @@ function DiffCode({ diff, lang }: { diff: DiffLine[]; lang: Lang }) {
                 </span>
                 <span className="sr-only">{SIGN_LABEL[d.t]}</span>
               </span>
-              <LineContent html={d.html} />
+              <LineContent html={d.html} tabSize={TAB_SIZE[lang]} />
             </div>
           ))}
         </div>
@@ -91,9 +92,9 @@ function ImprovedToggle({ snippet, noun }: { snippet: Snippet; noun: string }) {
   return (
     <div className="improved">
       <Segmented label="Code version" value={mode} options={options} onChange={setMode} />
-      {mode === 'improved' && <PlainCode lines={snippet.improved.html} label={`${noun} code`} lang={snippet.lang} />}
+      {mode === 'improved' && <PlainCode lines={snippet.improved.html} source={snippet.improved.source} label={`${noun} code`} lang={snippet.lang} />}
       {mode === 'diff' && snippet.diff && <DiffCode diff={snippet.diff} lang={snippet.lang} />}
-      {mode === 'original' && <PlainCode lines={snippet.code.html} label="Original code" lang={snippet.lang} />}
+      {mode === 'original' && <PlainCode lines={snippet.code.html} source={snippet.code.source} label="Original code" lang={snippet.lang} />}
     </div>
   );
 }

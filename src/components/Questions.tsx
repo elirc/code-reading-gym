@@ -3,7 +3,8 @@ import { useEffect, useId, useRef } from 'react';
 import { checkAnswer, formatLines, MAX_LINE_PICKS } from '../lib/questions';
 import { isAnswered, type AnswerRecord } from '../progress/types';
 import type { Question } from '../types';
-import { Html, Icon, Pill } from './ui';
+import { MAX_SHORT_ANSWER } from '../progress/validate';
+import { CharCounter, Html, Icon, Pill } from './ui';
 
 export interface QuestionsPanelProps {
   questions: Question[];
@@ -113,7 +114,8 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
             <label htmlFor={`${uid}-short`} className="qhint">
               Your answer. You will compare it with a model answer after the reveal.
             </label>
-            <textarea id={`${uid}-short`} rows={3} value={typeof draft === 'string' ? draft : ''} disabled={locked} onChange={(e) => onDraft(q, e.target.value)} />
+            <textarea id={`${uid}-short`} rows={3} maxLength={MAX_SHORT_ANSWER} value={typeof draft === 'string' ? draft : ''} disabled={locked} onChange={(e) => onDraft(q, e.target.value)} />
+            <CharCounter length={typeof draft === 'string' ? draft.length : 0} max={MAX_SHORT_ANSWER} />
           </div>
         )}
         <div className="qactions">

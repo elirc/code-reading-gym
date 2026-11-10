@@ -103,7 +103,8 @@ export async function firstGlyphOffsets(page: Page, scope: string): Promise<{ li
     const out: { line: number; offset: number }[] = [];
     for (const row of document.querySelectorAll<HTMLElement>(`${sel} .cl`)) {
       const ln = row.querySelector<HTMLElement>('.ln');
-      const lt = row.querySelector<HTMLElement>('.lt');
+      // The first character of an indented line sits in .lh (kept with the indentation), else in .lt.
+      const lt = row.querySelector<HTMLElement>('.lh') ?? row.querySelector<HTMLElement>('.lt');
       if (!ln || !lt) continue;
       const walker = document.createTreeWalker(lt, NodeFilter.SHOW_TEXT);
       let node = walker.nextNode() as Text | null;

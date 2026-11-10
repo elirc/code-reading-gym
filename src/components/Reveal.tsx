@@ -7,7 +7,8 @@ import type { SnippetProgress } from '../progress/types';
 import type { Question, Snippet } from '../types';
 import { AnnotatedCode } from './AnnotatedCode';
 import { QuestionResults } from './Questions';
-import { Pill, Tabs, tabPanelProps } from './ui';
+import { MAX_NOTE } from '../progress/validate';
+import { CharCounter, Pill, Tabs, tabPanelProps } from './ui';
 import { Writeup } from './Writeup';
 
 export type RevealTab = 'review' | 'writeup';
@@ -130,6 +131,7 @@ export function NoteField({ value, onSave }: { value: string; onSave: (note: str
         id={id}
         rows={3}
         value={text}
+        maxLength={MAX_NOTE}
         placeholder="What will you look for next time?"
         onChange={(e) => {
           latest.current.text = e.target.value;
@@ -140,6 +142,7 @@ export function NoteField({ value, onSave }: { value: string; onSave: (note: str
         }}
         onBlur={flush}
       />
+      <CharCounter length={text.length} max={MAX_NOTE} />
       <p className="note-status" role="status">
         {saved ? 'Note saved.' : ''}
       </p>
@@ -164,7 +167,7 @@ export function RevealPanel({ snippet, progress, tab, onTab, onGrade, onNote, fo
       {tab === 'review' ? (
         <>
           <QuestionResults questions={snippet.questions} answers={progress?.answers ?? {}} onGrade={onGrade} />
-          <AnnotatedCode html={snippet.code.html} lang={snippet.lang} review={snippet.review} />
+          <AnnotatedCode html={snippet.code.html} source={snippet.code.source} lang={snippet.lang} review={snippet.review} />
         </>
       ) : (
         <Writeup snippet={snippet} />

@@ -1172,32 +1172,29 @@ button.ln:focus-visible {
   padding: 0 20px 0 12px;
   white-space: pre;
 }
-/* .li holds the indentation of the line, .lt its text. When wrapping, the indentation is a fixed
-   box and only the text wraps, so the first token always sits beside the line number and
-   continuation rows hang under it. */
+/* .li holds the indentation of the line (plus its first character), .lt the rest. All inline. */
 .is-wrap .lc {
-  display: flex;
+  /* One inline flow with a hanging indent as wide as the line's own indentation (--ind columns,
+     capped so deep nesting still leaves room on a phone). Selecting text yields the source line. */
+  --hang: min(calc(var(--ind, 0) * 1ch), 45%);
   min-width: 0;
   padding-right: 10px;
-}
-.is-wrap .li {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  white-space: pre;
-}
-.is-wrap .lt {
-  flex: 1 1 0;
-  min-width: 0;
+  padding-left: calc(12px + var(--hang));
+  text-indent: calc(-1 * var(--hang));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.is-wrap .li {
+  /* Indentation + the first character of the line: never broken apart, so the first token always
+     starts on the row beside the line number. */
+  white-space: pre;
+}
 /* Token colors come from the build as CSS variables: --sl (light) and --sd (dark). */
-.lt span[style],
+.lc span[style],
 .crg-code span[style] {
   color: var(--sl);
 }
-[data-theme='dark'] .lt span[style],
+[data-theme='dark'] .lc span[style],
 [data-theme='dark'] .crg-code span[style] {
   color: var(--sd);
 }
@@ -2101,4 +2098,40 @@ button.ln:focus-visible {
   .ex-reading > .has-questions .code-bar {
     display: none;
   }
+}
+
+.char-counter {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.char-counter.is-full {
+  color: var(--err-text);
+  font-weight: 600;
+}
+/* Line question on a short viewport: prompt and picked lines stay in view while the code scrolls. */
+.line-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+  border-bottom: 2px solid var(--accent);
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.line-bar-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 500;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.line-bar-picked {
+  color: var(--accent-text);
+  font-weight: 600;
 }

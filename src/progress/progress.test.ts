@@ -108,7 +108,8 @@ describe('mergeProgress: properties over random inputs', () => {
     const at = time(r);
     if (r() < 0.2) return { cleared: true, at };
     const value = pick<unknown>(r, [0, 1, 2, [1, 3], [28], 'a table', '']);
-    return r() < 0.4 ? { value, correct: r() < 0.5, at } : { value, at };
+    const roll = r();
+    return roll < 0.3 ? { value, correct: r() < 0.5, at } : roll < 0.5 ? { value, final: true, at } : { value, at };
   }
   function randomRecord(r: () => number): SnippetProgress {
     const rec: SnippetProgress = { status: r() < 0.4 ? 'revealed' : 'opened', updatedAt: time(r) };
@@ -167,10 +168,14 @@ describe('mergeProgress: properties over random inputs', () => {
           for (const [qid, ans] of Object.entries(rec.answers ?? {})) {
             const kept = out.answers?.[qid];
             expect(kept, `answer ${id}/${qid} kept, case ${i}`).toBeDefined();
-            expect(kept!.at >= ans.at).toBe(true);
             const theirs = other[id]?.answers?.[qid];
-            // A live answer is only ever replaced by a change that is at least as new.
+            const fromReveal = (a: AnswerRecord | undefined) => isAnswered(a) && (a.final === true || typeof a.correct === 'boolean');
+            // The kept change is at least as new, unless it belongs to a reveal (which outranks time).
+            expect(kept!.at >= ans.at || fromReveal(kept)).toBe(true);
+            // A live answer is only ever replaced by a tombstone that is at least as new...
             if (isAnswered(ans) && !isAnswered(kept)) expect(theirs && theirs.at >= ans.at).toBe(true);
+            // ...and an answer that belongs to a reveal is never replaced by a tombstone at all.
+            if (fromReveal(ans)) expect(isAnswered(kept)).toBe(true);
           }
           // A note or bookmark is replaced only by a change that is at least as new.
           if (rec.note !== undefined) {
@@ -205,16 +210,21 @@ describe('sanitizing stored and pasted progress', () => {
 
   it('never keeps correctness on a record that is not revealed', () => {
     const entry = sanitizeEntry({ status: 'opened', updatedAt: T(1), answers: { q1: { correct: true, value: 2 } } }, NOW)!;
-    expect(entry.answers?.q1).toEqual({ value: 2, at: T(1) });
+    expect(entry.answers?.q1).toEqual({ value: 2, at: '1970-01-01T00:00:00.000Z' });
     expect(JSON.stringify(entry)).not.toContain('correct');
   });
 
   it('upgrades version 1 records (no per-field times, short answers as {text, graded})', () => {
     const entry = sanitizeEntry({ status: 'revealed', updatedAt: T(2), bookmarked: true, note: 'n', answers: { q1: { correct: false, value: 0 }, q3: { correct: false, value: { text: 'table', graded: false } }, q4: { correct: true, value: { text: 'x', graded: true } } } }, NOW)!;
-    expect(entry).toMatchObject({ bookmarked: true, bookmarkedAt: T(2), note: 'n', noteAt: T(2) });
-    expect(entry.answers?.q1).toEqual({ value: 0, correct: false, at: T(2) });
-    expect(entry.answers?.q3).toEqual({ value: 'table', at: T(2) }); // ungraded: no verdict
-    expect(entry.answers?.q4).toEqual({ value: 'x', correct: true, at: T(2) });
+    // Fields without their own change time get none (the epoch where one is required), so v1 data
+    // is older than any timed change and cannot resurrect something cleared since.
+    const EPOCH = '1970-01-01T00:00:00.000Z';
+    expect(entry).toMatchObject({ bookmarked: true, note: 'n', updatedAt: T(2) });
+    expect(entry.bookmarkedAt).toBeUndefined();
+    expect(entry.noteAt).toBeUndefined();
+    expect(entry.answers?.q1).toEqual({ value: 0, correct: false, at: EPOCH });
+    expect(entry.answers?.q3).toEqual({ value: 'table', at: EPOCH }); // ungraded: no verdict
+    expect(entry.answers?.q4).toEqual({ value: 'x', correct: true, at: EPOCH });
   });
 
   it('rejects unusable records and odd ids, and builds null-prototype maps (council spec #12)', () => {
@@ -223,8 +233,10 @@ describe('sanitizing stored and pasted progress', () => {
       { now: NOW },
     );
     expect(Object.getPrototypeOf(progress)).toBeNull();
-    expect(Object.keys(progress).sort()).toEqual(['constructor', 'ok']);
-    expect(skipped).toBe(4);
+    // "bad-date" is repaired (epoch), not dropped; the others are unusable.
+    expect(Object.keys(progress).sort()).toEqual(['bad-date', 'constructor', 'ok']);
+    expect(progress['bad-date']?.updatedAt).toBe('1970-01-01T00:00:00.000Z');
+    expect(skipped).toBe(3);
     expect(({} as Record<string, unknown>).status).toBeUndefined();
   });
 
@@ -437,7 +449,7 @@ describe('progress state', () => {
     revealSnippet('x', { q1: { value: 1 }, q3: { value: 'a table' } });
     const at = getProgress().x!.answers!.q1!.at;
     gradeAnswers('x', { q1: true }, false);
-    expect(getProgress().x!.answers!.q1).toEqual({ value: 1, correct: true, at });
+    expect(getProgress().x!.answers!.q1).toEqual({ value: 1, correct: true, final: true, at });
     gradeAnswers('x', { q3: false }, true);
     expect(getProgress().x!.answers!.q3!.correct).toBe(false);
     expect(getProgress().x!.answers!.q3!.at > at).toBe(true);
@@ -629,92 +641,6 @@ describe('ArtifactStore (council spec #9)', () => {
     expect(f.sets.map((s) => s.id)).toEqual(['ts-junior-003']);
   });
 
-  it('collapses a burst to the latest value, one write at a time per document', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    const all = [store.save('a', opened(T(1))), store.save('a', opened(T(2))), store.save('a', revealed(T(3)))];
-    await Promise.all(all);
-    await tick(20);
-    expect(f.stats().maxInFlight).toBe(1);
-    expect(f.sets.length).toBeLessThanOrEqual(2);
-    expect(f.docs.a).toMatchObject({ status: 'revealed', updatedAt: T(3) });
-  });
-
-  it('writes only on real change', async () => {
-    const f = fakeRuntime({ a: { status: 'revealed', updatedAt: T(1) } });
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    await store.save('a', revealed(T(1))); // identical to what the store holds
-    await store.save('b', opened(T(1)));
-    await store.save('b', opened(T(1))); // identical to the write that just succeeded
-    await tick(10);
-    expect(f.sets.map((s) => s.id)).toEqual(['b']);
-  });
-
-  it('re-queues after a transient failure and retries, so the newest value is written', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    f.plan.push('transient');
-    const first = store.save('a', opened(T(1)));
-    const second = store.save('a', revealed(T(2))); // queued behind the failing write
-    await Promise.all([first, second]);
-    await tick(30);
-    expect(f.docs.a).toMatchObject({ status: 'revealed', updatedAt: T(2) });
-    expect(store.status).toBe('synced');
-  });
-
-  it('retries a lone failed write once after a backoff', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    f.plan.push('transient');
-    await store.save('a', revealed(T(1)));
-    expect(f.sets).toHaveLength(2);
-    expect(f.docs.a).toMatchObject({ status: 'revealed' });
-  });
-
-  it('shows "unavailable" after two failures, keeps the value queued and recovers on the next save', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    const seen: string[] = [];
-    store.subscribe(() => seen.push(store.status));
-    await store.load();
-    f.plan.push('transient', 'transient');
-    await store.save('a', revealed(T(1)));
-    expect(store.status).toBe('unavailable');
-    expect(f.docs.a).toBeUndefined();
-    await store.save('b', opened(T(2))); // the store answers again: the failed doc is flushed too
-    await tick(30);
-    expect(f.docs.a).toMatchObject({ status: 'revealed' });
-    expect(f.docs.b).toMatchObject({ status: 'opened' });
-    expect(store.status).toBe('synced');
-    expect(seen).toContain('unavailable');
-  });
-
-  it('abandons a set() that never settles instead of blocking the document forever', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    f.plan.push('hang');
-    await store.save('a', opened(T(1))); // times out, retried once
-    expect(f.docs.a).toMatchObject({ status: 'opened' });
-    await store.save('a', revealed(T(2)));
-    expect(f.docs.a).toMatchObject({ status: 'revealed' });
-  });
-
-  it('turns "unavailable" for good on a terminal error, visibly', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    f.plan.push('terminal');
-    await store.save('a', opened(T(1)));
-    expect(store.status).toBe('unavailable');
-    await store.save('b', opened(T(1)));
-    expect(f.sets).toHaveLength(1);
-  });
-
   it('retries the initial load once, and reports failure when the capability is missing', async () => {
     const f = fakeRuntime({ a: { status: 'opened', updatedAt: T(1) } });
     f.failNextGets(1);
@@ -728,31 +654,5 @@ describe('ArtifactStore (council spec #9)', () => {
     const anonymous = new ArtifactStore(fakeRuntime({}, { uid: null }).rt, fast);
     await expect(anonymous.load()).rejects.toThrow();
   });
-
-  it('never sends correctness for an unrevealed record', async () => {
-    const f = fakeRuntime();
-    const store = new ArtifactStore(f.rt, fast);
-    await store.load();
-    await store.save('node-senior-012', opened(T(1), { answers: { q1: { value: 2, correct: true, at: T(1) } } }));
-    expect(JSON.stringify(f.sets)).not.toContain('correct');
-  });
-
-  it('end to end with the app state: a long-lived tab cannot clobber the other device (council spec #2b)', async () => {
-    const f = fakeRuntime(); // remote empty when this tab loads
-    const store = new ArtifactStore(f.rt, fast);
-    await initProgress({ local: new LocalStore(), remote: store });
-    await tick(10);
-    // Meanwhile the other device writes a full record.
-    f.docs['py-mid-017'] = { status: 'revealed', updatedAt: T(3), note: 'n', noteAt: T(3), bookmarked: true, bookmarkedAt: T(3), answers: { q1: { value: 1, correct: true, at: T(3) } } };
-    // This tab, which has never seen it, opens the snippet and bookmarks it.
-    ensureOpened('py-mid-017');
-    await tick(20);
-    // A tab that loaded before the other device wrote cannot know about that write, so its own
-    // document replaces it on the server...
-    expect(f.docs['py-mid-017']?.status).toBe('opened');
-    // ...but nothing is lost: the other device still has its record locally, and its next load
-    // (or its next return to the tab) merges and writes everything back.
-    const otherDevice = mergeProgress(map({ 'py-mid-017': sanitizeEntry({ status: 'revealed', updatedAt: T(3), note: 'n', noteAt: T(3), bookmarked: true, bookmarkedAt: T(3), answers: { q1: { value: 1, correct: true, at: T(3) } } })! }), await new ArtifactStore(f.rt, fast).load());
-    expect(otherDevice['py-mid-017']).toMatchObject({ status: 'revealed', note: 'n', bookmarked: true, answers: { q1: { correct: true } } });
-  });
+  // Queueing, read-before-write, backoff and time limits: see recheck.test.ts.
 });

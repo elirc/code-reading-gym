@@ -14,28 +14,39 @@ export interface KeyValue {
   readonly persistent: boolean;
 }
 
-function nativeStorage(): Storage | null {
+/**
+ * Reading and writing are probed separately. A storage that is full (or read-only) still holds
+ * everything saved earlier: a failed probe *write* must not stop the app from reading it.
+ */
+function nativeStorage(): { storage: Storage | null; writable: boolean } {
+  let storage: Storage;
   try {
-    const s = window.localStorage;
-    const probe = '__crg_probe__';
-    s.setItem(probe, '1');
-    s.removeItem(probe);
-    return s;
+    storage = window.localStorage;
+    storage.getItem('__crg_probe__');
   } catch {
-    return null;
+    return { storage: null, writable: false };
+  }
+  try {
+    const probe = '__crg_probe__';
+    storage.setItem(probe, '1');
+    storage.removeItem(probe);
+    return { storage, writable: true };
+  } catch {
+    return { storage, writable: false };
   }
 }
 
 export function createSafeStorage(): KeyValue {
   const memory = new Map<string, string>();
-  let native = nativeStorage();
-  let lastWriteFailed = false;
+  const probed = nativeStorage();
+  let native = probed.storage;
+  let lastWriteFailed = !probed.writable;
   return {
     get persistent() {
       return native !== null && !lastWriteFailed;
     },
     get(key) {
-      // After a failed write the in-memory copy is newer than what storage holds.
+      // After a failed write the in-memory copy (if there is one) is newer than what storage holds.
       if (lastWriteFailed && memory.has(key)) return memory.get(key) ?? null;
       if (native) {
         try {
@@ -50,6 +61,7 @@ export function createSafeStorage(): KeyValue {
       memory.set(key, value);
       if (!native) return false;
       try {
+        // Tried every time, even after a failure: space may have been freed since.
         native.setItem(key, value);
         lastWriteFailed = false;
         return true;

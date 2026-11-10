@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -702,6 +702,31 @@ describe('council regressions', () => {
     expect(screen.getByRole('button', { name: 'Next in list' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByRole('button', { name: 'Next in list' })).toBeEnabled();
+  });
+
+  it('recheck m11: note and short-answer fields stop at the limits the validator keeps, with a counter near the limit', async () => {
+    const { user } = await openExercise();
+    await user.click(screen.getByRole('button', { name: 'Questions (3)' }));
+    await user.click(screen.getByRole('button', { name: 'Question 3' }));
+    const answer = screen.getByRole('textbox');
+    expect(answer).toHaveAttribute('maxlength', '5000');
+    expect(document.querySelector('.char-counter')).toBeNull();
+    fireEvent.change(answer, { target: { value: 'a'.repeat(4600) } });
+    expect(screen.getByText('4,600 of 5,000 characters')).toBeInTheDocument();
+    fireEvent.change(answer, { target: { value: 'a'.repeat(5000) } });
+    expect(screen.getByText('5,000 of 5,000 characters (limit reached)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Lock in answer' }));
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    const note = await screen.findByRole('textbox', { name: 'Your note' });
+    expect(note).toHaveAttribute('maxlength', '10000');
+    fireEvent.change(note, { target: { value: 'n'.repeat(9500) } });
+    expect(screen.getByText('9,500 of 10,000 characters')).toBeInTheDocument();
+    fireEvent.blur(note);
+    // What was typed is what is stored and what comes back: nothing is cut on the next read.
+    expect(getProgress()[GOLD]?.note).toHaveLength(9500);
+    const reread = JSON.parse(window.localStorage.getItem(LOCAL_PROGRESS_KEY) ?? '{}') as ProgressMap;
+    expect(reread[GOLD]?.note).toHaveLength(9500);
+    expect(reread[GOLD]?.answers?.q3?.value as string).toHaveLength(5000);
   });
 
   it('saves a note without a blur: after a pause, and when the field unmounts (spec #5)', async () => {

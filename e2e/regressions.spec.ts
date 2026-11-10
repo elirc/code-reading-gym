@@ -408,10 +408,117 @@ test.describe('layout and reading', () => {
       await page.evaluate(() => window.localStorage.clear());
       await page.reload();
     }
-    // Copying still yields the original text, indentation included.
-    await openExercise(page, 'react-mid-008');
-    const line27 = await page.locator('#code-region .cl[data-line="27"] .lc').evaluate((el) => el.textContent);
-    expect(line27).toBe(loadSnippet('react-mid-008').code.source.split('\n')[26]);
+  });
+
+  test('recheck M1/M2: selecting wrapped code yields the exact source text (real selection, original and annotated)', async ({ page }, info) => {
+    test.skip(!isPhone(info), 'phone only: wrap mode at 390px');
+    /** Selects from (line a, start) to (line b, end) inside `scope` and returns what the browser would copy. */
+    const select = (scope: string, a: number, b: number, startOffset = 0, endFromEnd = 0) =>
+      page.evaluate(
+        ({ scope, a, b, startOffset, endFromEnd }) => {
+          const container = document.querySelector(scope)!;
+          const lc = (n: number) => container.querySelector(`.cl[data-line="${n}"] .lc`)!;
+          const point = (el: Element, offset: number): [Node, number] => {
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            let left = offset;
+            let last: Text | null = null;
+            for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+              last = n;
+              if (left <= n.data.length) return [n, left];
+              left -= n.data.length;
+            }
+            return last ? [last, last.data.length] : [el, 0];
+          };
+          const range = document.createRange();
+          const length = (lc(b).textContent ?? '').length;
+          range.setStart(...point(lc(a), startOffset));
+          range.setEnd(...point(lc(b), length - endFromEnd));
+          const sel = window.getSelection()!;
+          sel.removeAllRanges();
+          sel.addRange(range);
+          // What a real copy would put on the clipboard (the app's copy handler included).
+          const dt = new DataTransfer();
+          const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true });
+          (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement!).dispatchEvent(ev);
+          return { selection: sel.toString(), copied: ev.defaultPrevented ? dt.getData('text/plain') : null };
+        },
+        { scope, a, b, startOffset, endFromEnd },
+      );
+    const selectAll = (scope: string) =>
+      page.evaluate((scope) => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector(scope)!);
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return sel.toString();
+      }, scope);
+
+    for (const id of [GOLD, 'react-mid-008', LONG]) {
+      const source = loadSnippet(id).code.source;
+      const lines = source.split('\n');
+      await openExercise(page, id);
+      await expect(page.getByRole('region', { name: /^Code:/ })).toHaveClass(/is-wrap/);
+      // Select everything in the code: exactly the source, blank lines and indentation included.
+      expect(await selectAll('#code-region .code-body'), `select-all on ${id}`).toBe(source);
+      // A few lines, starting and ending mid-line.
+      const part = await select('#code-region .code-body', 2, 6, 3, 2);
+      const expected = [lines[1]!.slice(3), ...lines.slice(2, 5), lines[5]!.slice(0, lines[5]!.length - 2)].join('\n');
+      expect(part.selection, `partial selection on ${id}`).toBe(expected);
+      expect(part.copied, `copy handler on ${id}`).toBe(expected);
+      // Inside one line the browser's own copy runs (no handler involvement), and is right.
+      const one = await select('#code-region .code-body', 3, 3, 0, 0);
+      expect(one).toEqual({ selection: lines[2], copied: null });
+    }
+
+    // The annotated copy: same guarantee between two review cards, and line by line everywhere.
+    const gold = loadSnippet(GOLD);
+    const goldLines = gold.code.source.split('\n');
+    await openExercise(page, GOLD);
+    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await expect(page.getByRole('region', { name: /Annotated copy/ })).toHaveClass(/is-wrap/);
+    const between = await select('.code-annotated .code-body', 7, 19); // no card between lines 7 and 19
+    expect(between.selection).toBe(goldLines.slice(6, 19).join('\n'));
+    expect(between.copied).toBe(goldLines.slice(6, 19).join('\n'));
+    for (const n of [1, 4, 8, 23, 28, 31]) expect((await select('.code-annotated .code-body', n, n)).selection, `annotated line ${n}`).toBe(goldLines[n - 1]);
+    // A selection that takes in a review card is left to the browser (the comment text is wanted too).
+    const across = await select('.code-annotated .code-body', 3, 6);
+    expect(across.copied).toBeNull();
+    expect(across.selection).toContain('Weight is a fact about the order');
+
+    // The write-up's improved version, also wrapped.
+    await page.getByRole('tab', { name: 'Write-up' }).click();
+    const improved = page.getByRole('region', { name: 'Improved code' });
+    await improved.scrollIntoViewIfNeeded();
+    expect(await selectAll('.code-embedded .code-body')).toBe(gold.improved!.source);
+  });
+
+  test('recheck m13: on a short viewport a line question keeps its prompt and picked lines in view', async ({ page }, info) => {
+    test.skip(!isPhone(info), 'phone only (landscape)');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openExercise(page, GOLD);
+    await expect(page.locator('.line-bar')).toHaveCount(0);
+    const questions = page.getByRole('button', { name: 'Questions (3)' });
+    await questions.scrollIntoViewIfNeeded();
+    await questions.click();
+    const panel = page.getByRole('dialog', { name: 'Questions' });
+    await panel.getByRole('button', { name: 'Question 2' }).click();
+    const bar = page.locator('.line-bar');
+    await expect(bar).toContainText('Which line restates a business rule');
+    await expect(bar).toContainText('Tap lines to pick (up to 5)');
+    // Scroll up to the code: the sheet is far below, the bar is still at the top of the screen.
+    const line28 = page.getByRole('region', { name: /^Code:/ }).getByRole('button', { name: 'Line 28', exact: true });
+    await line28.scrollIntoViewIfNeeded();
+    await expect(panel.getByText(/Pick up to 5 lines/)).not.toBeInViewport();
+    await expect(bar).toBeInViewport();
+    expect((await bar.boundingBox())!.y).toBeLessThan(2);
+    await line28.tap();
+    await expect(bar).toContainText('Picked: line 28');
+    await expect(bar).toBeInViewport();
+    await expectNoHorizontalScroll(page, 'line bar at 844x390');
+    // Not shown for other question types, nor at normal heights.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.line-bar')).toHaveCount(0);
   });
 
   test('ux M1: on a short viewport the screen scrolls as a page, and nothing is unreachable (400% zoom)', async ({ page }) => {

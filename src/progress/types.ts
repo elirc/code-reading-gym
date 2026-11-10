@@ -14,6 +14,12 @@ export interface AnswerRecord {
    * when the learner self-grades. Absent means "no verdict yet".
    */
   correct?: boolean;
+  /**
+   * Set on every answer that was part of a reveal. A final answer (or one with a verdict) outranks
+   * any unlock tombstone and any non-final answer when merging, whatever their times: a reveal and
+   * the answers in it are never undone.
+   */
+  final?: true;
   /** Tombstone: the learner unlocked ("Change answer") this question. Counts as not answered. */
   cleared?: true;
   /** ISO time of this change (lock-in, unlock, grading). Newer wins per question when merging. */

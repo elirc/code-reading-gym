@@ -171,6 +171,19 @@ export function TopNav({ current }: { current: 'home' | 'browse' | 'settings' | 
 export const MAIN_ID = 'main-content';
 
 /**
+ * Shown once a text field is within 10% of its limit. The field's maxLength stops typing at the
+ * limit, so text is never cut silently later; this says how close the learner is.
+ */
+export function CharCounter({ length, max }: { length: number; max: number }) {
+  if (length < max * 0.9) return null;
+  return (
+    <span className={`char-counter${length >= max ? ' is-full' : ''}`} role="status">
+      {length.toLocaleString('en-US')} of {max.toLocaleString('en-US')} characters{length >= max ? ' (limit reached)' : ''}
+    </span>
+  );
+}
+
+/**
  * A skip link that is visible only while focused. Hash routing owns the URL fragment, so this is a
  * button that moves focus rather than an in-page anchor.
  */

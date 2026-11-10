@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { SEVERITY_LABEL, SEVERITY_TONE, TAB_SIZE } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
 import type { Lang, ReviewComment } from '../types';
-import { LineContent, useWrap } from './CodeView';
+import { copySourceLines, LineContent, useWrap } from './CodeView';
 import { Html, Pill, Switch } from './ui';
 
 const CONTEXT = 2;
@@ -112,7 +112,8 @@ export function narrowestCover(sorted: ReviewComment[], total: number): (number 
   return cover;
 }
 
-export function AnnotatedCode({ html, lang, review }: { html: string[]; lang: Lang; review: ReviewComment[] }) {
+export function AnnotatedCode({ html, source, lang, review }: { html: string[]; source: string; lang: Lang; review: ReviewComment[] }) {
+  const sourceLines = useMemo(() => source.split('\n'), [source]);
   const prefs = usePrefs();
   const wrap = useWrap();
   const [commentsOnly, setCommentsOnly] = useState(false);
@@ -148,7 +149,7 @@ export function AnnotatedCode({ html, lang, review }: { html: string[]; lang: La
         aria-label="Annotated copy of the code with review comments"
         tabIndex={0}
       >
-        <div className="code-body">
+        <div className="code-body" onCopy={(e) => copySourceLines(e, sourceLines)}>
           {items.map((item) => {
             if (item.type === 'gap') {
               const count = item.to - item.from + 1;
@@ -166,9 +167,9 @@ export function AnnotatedCode({ html, lang, review }: { html: string[]; lang: La
               const inActive = activeComment !== undefined && item.n >= activeComment.start && item.n <= activeComment.end;
               const tone = inActive && activeComment ? SEVERITY_TONE[activeComment.severity] : c ? SEVERITY_TONE[c.severity] : null;
               return (
-                <div key={`l-${item.n}`} className={`cl${tone ? ` is-tint mark-${tone}` : ''}${inActive ? ' is-active' : ''}`}>
+                <div key={`l-${item.n}`} className={`cl${tone ? ` is-tint mark-${tone}` : ''}${inActive ? ' is-active' : ''}`} data-line={item.n}>
                   <span className="ln">{item.n}</span>
-                  <LineContent html={html[item.n - 1] ?? ''} />
+                  <LineContent html={html[item.n - 1] ?? ''} tabSize={tabSize} />
                 </div>
               );
             }

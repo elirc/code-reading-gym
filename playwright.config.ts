@@ -47,7 +47,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npm run build && npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    // `npm run build` also compiles and validates the content library. CRG_APP_BUILD_ONLY=1 builds just
+    // the app (type-check + bundle) against whatever public/data already holds, for working on the app
+    // while content is mid-edit.
+    command: `${process.env.CRG_APP_BUILD_ONLY === 'bundle' ? 'npx vite build' : process.env.CRG_APP_BUILD_ONLY ? 'npx tsc -p tsconfig.app.json --noEmit && npx vite build' : 'npm run build'} && npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     timeout: 600_000,

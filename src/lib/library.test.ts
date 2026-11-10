@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildReviewItems, isBroad, narrowestCover, rangeLabel, sortComments, visibleLines } from '../components/AnnotatedCode';
-import { splitIndent } from '../components/CodeView';
+import { indentWidth, splitIndent } from '../components/CodeView';
 import { numberDiff } from '../components/Writeup';
 import { isUsableSnippet } from './data';
 import type { ProgressMap, SnippetProgress } from '../progress/types';
@@ -310,23 +310,32 @@ describe('review layout', () => {
 });
 
 describe('code line rendering helpers', () => {
-  it('splits a highlighted line into indentation and text without losing a character (council ux M3)', () => {
+  it('splits a highlighted line into indentation, first character and rest without losing a character', () => {
     const html = '<span style="--sl:#111;--sd:#eee">        order.customer</span><span style="--sl:#222;--sd:#ddd">.toLowerCase()</span>';
-    const { indent, rest } = splitIndent(html);
-    expect(indent).toBe('        ');
-    expect(rest).toBe('<span style="--sl:#111;--sd:#eee">order.customer</span><span style="--sl:#222;--sd:#ddd">.toLowerCase()</span>');
-    expect(splitIndent('<span style="x">  </span><span style="y">\tfoo  bar</span>')).toEqual({ indent: '  \t', rest: '<span style="x"></span><span style="y">foo  bar</span>' });
-    expect(splitIndent('')).toEqual({ indent: '', rest: '' });
-    expect(splitIndent('<span style="x">x = 1</span>')).toEqual({ indent: '', rest: '<span style="x">x = 1</span>' });
-    // Every real line round-trips: indentation + text equals the source line.
+    expect(splitIndent(html)).toEqual({
+      indent: '        ',
+      head: '<span style="--sl:#111;--sd:#eee">o</span>', // keeps its token colour
+      rest: '<span style="--sl:#111;--sd:#eee">rder.customer</span><span style="--sl:#222;--sd:#ddd">.toLowerCase()</span>',
+    });
+    expect(splitIndent('<span style="x">  </span><span style="y">\tfoo  bar</span>')).toEqual({ indent: '  \t', head: '<span style="y">f</span>', rest: '<span style="x"></span><span style="y">oo  bar</span>' });
+    expect(splitIndent('<span style="x">    &lt;T&gt;</span>')).toEqual({ indent: '    ', head: '<span style="x">&lt;</span>', rest: '<span style="x">T&gt;</span>' });
+    expect(splitIndent('')).toEqual({ indent: '', head: '', rest: '' });
+    // No indentation: nothing to keep together, the line is passed through untouched.
+    expect(splitIndent('<span style="x">x = 1</span>')).toEqual({ indent: '', head: '', rest: '<span style="x">x = 1</span>' });
+    expect(splitIndent('<span style="x">    </span>')).toEqual({ indent: '    ', head: '', rest: '<span style="x"></span>' });
+    expect(indentWidth('    ', 4)).toBe(4);
+    expect(indentWidth('\t\t', 2)).toBe(4);
+    expect(indentWidth('  \t', 4)).toBe(4); // a tab advances to the next tab stop
+    expect(indentWidth(' \t ', 4)).toBe(5);
+    // Every real line round-trips: indentation + first character + rest equals the source line.
+    const text = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     for (const m of metas) {
       const s = snippet(m.id);
       const lines = s.code.source.split('\n');
       s.code.html.forEach((h, i) => {
         const p = splitIndent(h);
-        const text = (p.indent + p.rest.replace(/<[^>]+>/g, '')).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-        expect(text).toBe(lines[i]);
-        expect(p.rest.replace(/<[^>]+>/g, '')).not.toMatch(/^[ \t]/);
+        expect(p.indent + text(p.head) + text(p.rest)).toBe(lines[i]);
+        if (p.indent !== '' && lines[i]!.trim() !== '') expect(text(p.head)).toHaveLength(1);
       });
     }
   });

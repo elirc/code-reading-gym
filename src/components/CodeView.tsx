@@ -1,6 +1,6 @@
 // The original code view. It renders the snippet and nothing else: no hints, no annotations,
 // no kind. Review comments live on a separate annotated copy (AnnotatedCode), never here.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { copyText } from '../lib/clipboard';
 import { useIsNarrow } from '../lib/hooks';
 import { TAB_SIZE } from '../lib/labels';
@@ -10,42 +10,107 @@ import type { Lang } from '../types';
 const LONG_LINES = 60;
 
 /**
- * Splits a highlighted line into its leading whitespace and the rest of the HTML.
+ * Splits a highlighted line into three parts that are rendered as ONE inline flow (LineContent):
+ * the leading whitespace, the first character after it (with its token markup), and the rest.
  *
- * The indentation is rendered in its own non-wrapping box (LineContent), outside the wrappable
- * text. That is what keeps a wrapped line honest: the first token always starts on the row beside
- * the line number, and continuation rows hang under it. (With the indentation inside the wrappable
- * flow, a long first token made the browser break after the whitespace and show a blank first row.)
+ * Why the first character is singled out: when wrapping, the line has a hanging indent
+ * (padding-left + negative text-indent, sized from the indentation in ch). The indentation and that
+ * first character sit together in a `white-space: pre` span, which leaves no break opportunity
+ * between them. Without that, a first token too long for the row made the browser break right
+ * after the whitespace and show a blank first row beside the line number. Everything is still
+ * ordinary inline text in source order, so selecting and copying yields the exact source line.
  */
-export function splitIndent(html: string): { indent: string; rest: string } {
+export function splitIndent(html: string): { indent: string; head: string; rest: string } {
   let indent = '';
-  let rest = '';
+  let lead = ''; // tags seen before the first character
   let i = 0;
+  const open: string[] = []; // tags still open at the first character
   while (i < html.length) {
     const ch = html[i]!;
     if (ch === '<') {
       const close = html.indexOf('>', i);
       if (close === -1) break;
-      rest += html.slice(i, close + 1);
+      const tag = html.slice(i, close + 1);
+      if (tag[1] === '/') open.pop();
+      else if (!tag.endsWith('/>')) open.push(tag);
+      lead += tag;
       i = close + 1;
     } else if (ch === ' ' || ch === '\t') {
       indent += ch;
       i += 1;
     } else break;
   }
-  return { indent, rest: rest + html.slice(i) };
+  if (i >= html.length || indent === '') return { indent, head: '', rest: lead + html.slice(i) };
+  // One character, or one whole entity such as &lt;
+  const semi = html[i] === '&' ? html.indexOf(';', i) : -1;
+  const end = semi !== -1 && semi - i <= 8 ? semi + 1 : i + (html.codePointAt(i)! > 0xffff ? 2 : 1);
+  const closing = [...open].reverse().map((tag) => `</${/^<([A-Za-z0-9]+)/.exec(tag)?.[1] ?? 'span'}>`).join('');
+  return { indent, head: open.join('') + html.slice(i, end) + closing, rest: lead + html.slice(end) };
 }
 
-/** One line of code: indentation box + text. Used by every code surface in the app. */
-export const LineContent = memo(function LineContent({ html }: { html: string }) {
-  const { indent, rest } = useMemo(() => splitIndent(html), [html]);
+/** Width of leading whitespace in columns; a tab advances to the next multiple of the tab size. */
+export function indentWidth(indent: string, tabSize: number): number {
+  let cols = 0;
+  for (const ch of indent) cols = ch === '\t' ? (Math.floor(cols / tabSize) + 1) * tabSize : cols + 1;
+  return cols;
+}
+
+/** One line of code: indentation + text in one inline flow. Used by every code surface in the app. */
+export const LineContent = memo(function LineContent({ html, tabSize }: { html: string; tabSize: number }) {
+  const { indent, head, rest } = useMemo(() => splitIndent(html), [html]);
+  const cols = indentWidth(indent, tabSize);
   return (
-    <span className="lc">
-      <span className="li">{indent}</span>
+    <span className="lc" style={cols > 0 ? { ['--ind' as string]: cols } : undefined}>
+      <span className="li">
+        {indent}
+        {head !== '' && <span className="lh" dangerouslySetInnerHTML={{ __html: head }} />}
+      </span>
       <span className="lt" dangerouslySetInnerHTML={{ __html: rest }} />
+      {html === '' && <br />}
     </span>
   );
 });
+
+/**
+ * The source text for a selection that spans two or more code lines inside `container`, or null
+ * when the browser's own copy should run (nothing selected, a selection inside one line, or one
+ * that also covers something that is not code, such as a review comment).
+ *
+ * Rows are elements with data-line="<1-based line>"; `lines` are the source lines. Native selection
+ * already yields the source text; this makes a copy exact regardless of layout or browser.
+ */
+export function selectedSourceText(container: HTMLElement, selection: Selection | null, lines: string[]): string | null {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!container.contains(range.commonAncestorContainer)) return null;
+  if ([...container.querySelectorAll('.thread-slot, .code-gap')].some((el) => range.intersectsNode(el))) return null;
+  const rows = [...container.querySelectorAll<HTMLElement>('[data-line]')].filter((row) => range.intersectsNode(row));
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  if (!first || !last || first === last) return null;
+  const offsetIn = (row: HTMLElement, node: Node, offset: number, fallback: number): number => {
+    const lc = row.querySelector('.lc');
+    if (!lc || !lc.contains(node)) return fallback;
+    const r = document.createRange();
+    r.selectNodeContents(lc);
+    r.setEnd(node, offset);
+    return r.toString().length;
+  };
+  const lineOf = (row: HTMLElement) => lines[Number(row.dataset.line) - 1] ?? '';
+  const firstLine = lineOf(first);
+  const lastLine = lineOf(last);
+  const start = offsetIn(first, range.startContainer, range.startOffset, 0);
+  const end = offsetIn(last, range.endContainer, range.endOffset, last.contains(range.endContainer) && range.endOffset === 0 ? 0 : lastLine.length);
+  return [firstLine.slice(start), ...rows.slice(1, -1).map(lineOf), lastLine.slice(0, end)].join('\n');
+}
+
+/** onCopy handler for a code container: a multi-line selection is copied as exact source text. */
+export function copySourceLines(e: ClipboardEvent<HTMLElement>, lines: string[]): void {
+  const text = selectedSourceText(e.currentTarget, window.getSelection(), lines);
+  if (text === null) return;
+  e.clipboardData.setData('text/plain', text);
+  e.preventDefault();
+}
 
 /** Wrap: the learner's choice, else on for phone widths and off for anything wider. */
 export function useWrap(): boolean {
@@ -62,15 +127,16 @@ interface LineProps {
   picked: boolean;
   /** Roving tabindex: exactly one line number is in the tab order. */
   tabStop: boolean;
+  tabSize: number;
 }
 
-const Line = memo(function Line({ n, html, pressed, tint, picked, tabStop }: LineProps) {
+const Line = memo(function Line({ n, html, pressed, tint, picked, tabStop, tabSize }: LineProps) {
   return (
     <div className={`cl${tint ? ' is-tint' : ''}${picked ? ' is-picked' : ''}`} data-line={n}>
       <button type="button" className="ln" aria-label={`Line ${n}`} aria-pressed={pressed} tabIndex={tabStop ? 0 : -1}>
         {n}
       </button>
-      <LineContent html={html} />
+      <LineContent html={html} tabSize={tabSize} />
     </div>
   );
 });
@@ -101,6 +167,7 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
   const thumbRef = useRef<HTMLDivElement>(null);
   const tabSize = TAB_SIZE[lang];
   const picked = useMemo(() => new Set(selected ?? []), [selected]);
+  const sourceLines = useMemo(() => source.split('\n'), [source]);
   const long = html.length > LONG_LINES;
 
   const toggleHighlight = useCallback((n: number) => {
@@ -240,12 +307,12 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
           tabIndex={0}
           onScroll={long ? syncThumb : undefined}
         >
-          <div className="code-body" onClick={onBodyClick} onKeyDown={onBodyKeyDown} onFocus={onBodyFocus}>
+          <div className="code-body" onClick={onBodyClick} onKeyDown={onBodyKeyDown} onFocus={onBodyFocus} onCopy={(e) => copySourceLines(e, sourceLines)}>
             {html.map((line, i) => {
               const n = i + 1;
               const isPicked = picked.has(n);
               const isHl = highlighted.has(n);
-              return <Line key={n} n={n} html={line} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} tabStop={n === tabLine} />;
+              return <Line key={n} n={n} html={line} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} tabStop={n === tabLine} tabSize={tabSize} />;
             })}
           </div>
         </div>

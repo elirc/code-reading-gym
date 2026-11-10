@@ -1,29 +1,45 @@
 // Validation for progress that arrives from outside the running app: pasted JSON, localStorage, the
 // synced store. Everything is normalised to the shape in types.ts (per-field change times, ISO
 // timestamps, no timestamp in the future, no correctness on unrevealed records).
+import { MAX_FUTURE_MS } from './clock';
 import { emptyMap, type AnswerRecord, type ProgressMap, type SnippetProgress } from './types';
 
 export const EXPORT_APP = 'code-reading-gym';
 export const EXPORT_VERSION = 2;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const MAX_NOTE = 10_000;
+/** Longest note kept. The note field enforces the same limit while typing. */
+export const MAX_NOTE = 10_000;
+/** Longest short answer kept. The answer field enforces the same limit while typing. */
+export const MAX_SHORT_ANSWER = 5_000;
 const MAX_ENTRIES = 5_000;
+/** Stands in for "no time recorded" where a time is required: older than any real change. */
+export const EPOCH = '1970-01-01T00:00:00.000Z';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Parses a timestamp and clamps it to `now`: a clock that runs ahead must not win every merge forever. */
+/**
+ * Parses a timestamp. One rule everywhere (stored, synced, pasted): a time up to MAX_FUTURE_MS
+ * (24 h) ahead of this device's clock is kept as written, because another device's clock may simply
+ * run ahead and the hybrid clock (clock.ts) orders changes correctly within that bound. A time
+ * further ahead than that is damaged or hostile and is clamped to now, so it cannot win every
+ * merge forever.
+ */
 function time(raw: unknown, now: number): string | null {
   if (typeof raw !== 'string') return null;
   const t = Date.parse(raw);
   if (Number.isNaN(t)) return null;
-  return new Date(Math.min(t, now)).toISOString();
+  return new Date(t > now + MAX_FUTURE_MS ? now : t).toISOString();
 }
+
+const maxTime = (...times: (string | undefined)[]): string | undefined => times.reduce<string | undefined>((m, t) => (t !== undefined && (m === undefined || t > m) ? t : m), undefined);
 
 function sanitizeAnswer(raw: unknown, fallbackAt: string, revealed: boolean, now: number): AnswerRecord | null {
   if (!isObject(raw)) return null;
   const at = time(raw.at, now) ?? fallbackAt;
   if (raw.cleared === true) return { cleared: true, at };
   let value: unknown = raw.value;
+  // Never dropped for being long: a string is cut to the limit the input field enforces.
+  if (typeof value === 'string' && value.length > MAX_SHORT_ANSWER) value = value.slice(0, MAX_SHORT_ANSWER);
   let correct = typeof raw.correct === 'boolean' ? raw.correct : undefined;
   // Version 1 stored short answers as { text, graded } with `correct` meaningful only once graded.
   if (isObject(value) && typeof value.text === 'string' && typeof value.graded === 'boolean') {
@@ -34,8 +50,9 @@ function sanitizeAnswer(raw: unknown, fallbackAt: string, revealed: boolean, now
   const text = JSON.stringify(value ?? null);
   if (text === undefined || text.length > 20_000) return null;
   const out: AnswerRecord = { value: JSON.parse(text) as unknown, at };
-  // Correctness is only ever kept on revealed records.
+  // Correctness and finality are only ever kept on revealed records.
   if (revealed && correct !== undefined) out.correct = correct;
+  if (revealed && raw.final === true) out.final = true;
   return out;
 }
 
@@ -43,27 +60,34 @@ function sanitizeAnswer(raw: unknown, fallbackAt: string, revealed: boolean, now
 export function sanitizeEntry(raw: unknown, now: number = Date.now()): SnippetProgress | null {
   if (!isObject(raw)) return null;
   if (raw.status !== 'opened' && raw.status !== 'revealed') return null;
-  const updatedAt = time(raw.updatedAt, now);
-  if (!updatedAt) return null;
   const revealed = raw.status === 'revealed';
-  const out: SnippetProgress = { status: raw.status, updatedAt };
+  const out: SnippetProgress = { status: raw.status, updatedAt: EPOCH };
+  // A field without its own change time (version 1 data) gets none, or the epoch where one is
+  // required. It is then older than every timed change, so old data can never bring back a note,
+  // a bookmark or an answer that was cleared since.
   if (isObject(raw.answers)) {
     const answers = Object.create(null) as Record<string, AnswerRecord>;
     for (const [qid, a] of Object.entries(raw.answers)) {
       if (qid.length === 0 || qid.length > 32) continue;
-      const clean = sanitizeAnswer(a, updatedAt, revealed, now);
+      const clean = sanitizeAnswer(a, EPOCH, revealed, now);
       if (clean) answers[qid] = clean;
     }
     if (Object.keys(answers).length > 0) out.answers = answers;
   }
   if (typeof raw.bookmarked === 'boolean') {
     out.bookmarked = raw.bookmarked;
-    out.bookmarkedAt = time(raw.bookmarkedAt, now) ?? updatedAt;
+    const at = time(raw.bookmarkedAt, now);
+    if (at) out.bookmarkedAt = at;
   }
   if (typeof raw.note === 'string') {
     out.note = raw.note.slice(0, MAX_NOTE);
-    out.noteAt = time(raw.noteAt, now) ?? updatedAt;
+    const at = time(raw.noteAt, now);
+    if (at) out.noteAt = at;
   }
+  // A record whose own time is missing or unreadable is repaired, not thrown away: it takes the
+  // newest time found inside it, or the epoch.
+  const inner = maxTime(out.bookmarkedAt, out.noteAt, ...Object.values(out.answers ?? {}).map((a) => a.at));
+  out.updatedAt = maxTime(time(raw.updatedAt, now) ?? undefined, inner) ?? EPOCH;
   return out;
 }
 
@@ -92,7 +116,7 @@ export function stripUnrevealedCorrectness(p: SnippetProgress): SnippetProgress 
   if (p.status === 'revealed' || !p.answers) return p;
   const answers = Object.create(null) as Record<string, AnswerRecord>;
   for (const [qid, a] of Object.entries(p.answers)) {
-    const { correct: _dropped, ...rest } = a;
+    const { correct: _dropped, final: _alsoDropped, ...rest } = a;
     answers[qid] = rest;
   }
   return { ...p, answers };

@@ -12,11 +12,11 @@ import { QuestionsPanel } from '../components/Questions';
 import { RevealPanel, VERDICT_HEADING_ID, type RevealTab } from '../components/Reveal';
 import { Html, Icon, MAIN_ID, Pill, SkipLink, Tabs, TopNav, tabPanelProps } from '../components/ui';
 import { loadSnippet, prefetchSnippet } from '../lib/data';
-import { useDocumentTitle, useIsDesktop, useShortcuts } from '../lib/hooks';
+import { useDocumentTitle, useIsDesktop, useMediaQuery, useShortcuts } from '../lib/hooks';
 import { KIND_LABEL, KIND_TONE, LANG_LABEL, LEVEL_LABEL } from '../lib/labels';
 import { filterSnippets, neighbours, pickNext } from '../lib/library';
 import { PANE_MAX, PANE_MIN, setPrefs, usePrefs } from '../lib/prefs';
-import { checkAnswer, hasValue, MAX_LINE_PICKS, toDraft, toStoredValue } from '../lib/questions';
+import { checkAnswer, formatLines, hasValue, MAX_LINE_PICKS, toDraft, toStoredValue } from '../lib/questions';
 import { hrefFor, navigate } from '../lib/router';
 import { setSearchQuery, useSearchQuery } from '../lib/session';
 import { ensureOpened, gradeAnswers, lockAnswer, revealSnippet, setBookmark, setNote, unlockAnswer, useProgress } from '../progress/state';
@@ -60,6 +60,8 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
   const progress = useProgress();
   const query = useSearchQuery();
   const isDesktop = useIsDesktop();
+  // Short viewports scroll as a page (see app.css), so the question sheet sits below all the code.
+  const shortViewport = useMediaQuery('(max-height: 520px)');
   const p = progress[id];
   const revealed = p?.status === 'revealed';
 
@@ -384,6 +386,21 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
           active={phoneTab}
           onChange={changePhoneTab}
         />
+      )}
+
+      {/*
+        On a short viewport a line question would otherwise mean scrolling up to tap lines and back
+        down to read the prompt and see what is picked. This bar stays at the top while scrolling.
+      */}
+      {snippet && shortViewport && lineQuestionOpen && q && (
+        <div className="line-bar" role="status">
+          <span className="line-bar-prompt">
+            <Html html={q.prompt} />
+          </span>
+          <span className="line-bar-picked">
+            {selectedLines && selectedLines.length > 0 ? `Picked: line ${formatLines(selectedLines)}` : isAnswered(answers[q.id]) ? 'Answer locked in' : `Tap lines to pick (up to ${MAX_LINE_PICKS})`}
+          </span>
+        </div>
       )}
 
       {snippet && (

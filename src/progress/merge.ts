@@ -20,9 +20,16 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
-/** Newer change wins. Equal times: a verdict beats none, a live answer beats a tombstone, then canonical JSON. */
-function answerRank(a: AnswerRecord): [string, number, number, string] {
-  return [a.at, typeof a.correct === 'boolean' ? 1 : 0, a.cleared ? 0 : 1, canon(a)];
+/**
+ * An answer that belongs to a reveal (final, or carrying a verdict) beats everything that does not,
+ * whatever the times: an unlock made on a device that had not seen the reveal cannot strip it.
+ * Within the same class the newer change wins. Equal times: a verdict beats none, a live answer
+ * beats a tombstone, then canonical JSON.
+ */
+function answerRank(a: AnswerRecord): [number, string, number, number, string] {
+  const verdict = typeof a.correct === 'boolean' ? 1 : 0;
+  const revealed = !a.cleared && (a.final === true || verdict === 1) ? 1 : 0;
+  return [revealed, a.at, verdict, a.cleared ? 0 : 1, canon(a)];
 }
 function maxAnswer(a: AnswerRecord, b: AnswerRecord): AnswerRecord {
   const ra = answerRank(a);

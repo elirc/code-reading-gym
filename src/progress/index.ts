@@ -1,6 +1,6 @@
 import { createArtifactStore, type RemoteStatus } from './ArtifactStore';
 import { LocalStore } from './LocalStore';
-import type { ProgressMap, ProgressStore } from './types';
+import type { ProgressMap, ProgressStore, SnippetProgress } from './types';
 
 export type { AnswerRecord, ProgressMap, ProgressStore, SnippetProgress, SyncStatus } from './types';
 export { LocalStore } from './LocalStore';
@@ -16,6 +16,8 @@ export interface LocalProgressStore extends ProgressStore {
 export interface RemoteProgressStore extends ProgressStore {
   readonly status?: RemoteStatus;
   subscribe?(listener: () => void): () => void;
+  /** Called with the merged record when a read-before-write found newer data in the store. */
+  onRecord?(listener: (id: string, record: SnippetProgress) => void): () => void;
 }
 
 export interface ProgressStores {
