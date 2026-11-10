@@ -1,0 +1,53 @@
+{
+  "name": "code-reading-gym",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.app.json --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --config vitest.config.ts",
+    "e2e": "playwright test",
+    "plan:check": "tsx scripts/plan-check.ts",
+    "validate": "tsx scripts/validate.ts",
+    "verify": "tsx scripts/verify.ts",
+    "compile": "tsx scripts/compile.ts",
+    "dedupe": "tsx scripts/dedupe.ts",
+    "coverage": "tsx scripts/coverage.ts",
+    "content": "tsx scripts/content.ts"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@tanstack/react-query": "^5.107.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.5",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.0",
+    "diff": "^9.0.0",
+    "express": "^5.3.0",
+    "fastify": "^5.12.8",
+    "jsdom": "^29.1.1",
+    "rehype-stringify": "^10.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "shiki": "^4.6.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "unified": "^11.0.5",
+    "vite": "^8.3.7",
+    "vitest": "^5.1.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}
