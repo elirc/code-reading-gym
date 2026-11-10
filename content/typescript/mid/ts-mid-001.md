@@ -6,7 +6,7 @@ lang: typescript
 level: mid
 kind: bug
 topic: logic
-tags: [boolean-logic, unguarded-alternative, stale-state, notifications]
+tags: [boolean-logic, unguarded-alternative, stale-state]
 smells: []
 refactorings: []
 bug_class: short-circuit-mistake
@@ -20,7 +20,7 @@ est_minutes: 6
 ```typescript
 export interface MuteState {
   muted: boolean;
-  /** Epoch ms when the mute lapses; null means until the user turns it off. Meaningless while `muted` is false. */
+  /** Epoch ms when the mute lapses; null means no expiry. Meaningless while `muted` is false. */
   mutedUntil: number | null;
 }
 
@@ -111,7 +111,7 @@ One line changes: the flag moves outside, so it guards both alternatives. The `u
 ```typescript
 export interface MuteState {
   muted: boolean;
-  /** Epoch ms when the mute lapses; null means until the user turns it off. Meaningless while `muted` is false. */
+  /** Epoch ms when the mute lapses; null means no expiry. Meaningless while `muted` is false. */
   mutedUntil: number | null;
 }
 

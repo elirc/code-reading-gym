@@ -44,14 +44,15 @@ export function PlaceSuggestions({ debouncedQuery, onSelect }: Props) {
       ignore = true;
     };
   }, [term, searchable]);
-
   const visible = searchable ? places : [];
   if (visible.length === 0) return null;
   return (
     <ul aria-label="Place suggestions">
       {visible.map((place) => (
         <li key={place.id}>
-          <button type="button" onClick={() => onSelect(place)}>{place.label}</button>
+          <button type="button" onClick={() => onSelect(place)}>
+            {place.label}
+          </button>
         </li>
       ))}
     </ul>
@@ -88,9 +89,9 @@ answer: Nothing. The cleanup that flips `ignore` belongs to the `"be"` run, and 
 - L16 | question | The request is discarded but not cancelled, so an outdated lookup still runs to completion and counts against the geocoding quota. Does `searchPlaces` accept an `AbortSignal`? If it does, pass one and call `abort()` in the cleanup, keeping the flag. Not blocking: the prop arrives debounced, so overlap is rare, and no outdated response can be written either way.
 - L20-22 | praise | The failure path checks the same flag as the success path. Without that, a late rejection from an abandoned request would wipe the suggestions that belong to the current term.
 - L20-22 | question | A failed lookup looks the same as a lookup with no matches. That seems right for a suggestions list, since the user can keep typing the address by hand, but is the failure logged or counted inside `placesClient`? If not, this is the only place that sees it.
-- L28 | praise | A too-short term hides the list by deriving `visible` during render. The effect on line 14 just returns, with no synchronous `setPlaces([])`, so clearing the box costs one render, not two.
+- L27 | praise | A too-short term hides the list by deriving `visible` during render. The effect on line 14 just returns, with no synchronous `setPlaces([])`, so clearing the box costs one render, not two.
 - L16-19 | nit | Worth knowing when reading this: while a new term loads, the previous term's suggestions stay on screen and clickable until the next response, success or failure, lands. There is no timeout, so they stay as long as that request hangs, and they reappear briefly if the term goes short and then long again. That is the usual choice for autocomplete because it avoids flicker. If product wants the list cleared or dimmed while loading, store the term next to the results or add a `loading` state. The flag is not the place to change.
-- L31-37 | question | Real buttons make the list reachable by Tab, which is a fair baseline. Nothing announces to a screen-reader user that suggestions appeared, though, and there is no arrow-key navigation from the input. Is the combobox wiring (`role="combobox"`, `aria-controls`, `aria-expanded`) planned on the parent's input, or should it be tracked as a follow-up?
+- L30-38 | question | Real buttons make the list reachable by Tab, which is a fair baseline. Nothing announces to a screen-reader user that suggestions appeared, though, and there is no arrow-key navigation from the input. Is the combobox wiring (`role="combobox"`, `aria-controls`, `aria-expanded`) planned on the parent's input, or should it be tracked as a follow-up?
 
 ## Write-up
 
@@ -118,7 +119,7 @@ Be exact about what the flag guarantees. A response that arrives after its reque
 ### What makes this good
 The flag is the correctness mechanism, and it needs no cooperation from the API client. Aborting is a resource optimisation on top, still worth having when lookups are billed per call, when responses are large, or when users on slow connections can queue several requests behind the browser's HTTP/1.1 per-host connection limit. Abort on its own is the weaker guarantee: it only prevents a stale write if the client actually rejects when the signal fires, and a client that serves from a cache or ignores the signal will resolve anyway. So the mature version of this effect has both, and this one is a sound place to stop when the value arrives already debounced, as the prop name says.
 
-The effect also writes state only from its callbacks. The too-short case is handled by deriving `visible` on line 28, which keeps a synchronous `setState` out of the effect body.
+The effect also writes state only from its callbacks. The too-short case is handled by deriving `visible` on line 27, which keeps a synchronous `setState` out of the effect body.
 
 A query library such as TanStack Query does this bookkeeping for you by keying results on the term. This is the hand-written equivalent, done correctly.
 
