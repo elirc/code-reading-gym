@@ -9,7 +9,7 @@ export type Route =
   | { name: 'unknown' };
 
 export function parseHash(hash: string): Route {
-  const path = hash.replace(/^#/, '').replace(/^\/+/, '').replace(/\/+$/, '');
+  const path = hash.replace(/^#/, '').replace(/\?.*$/, '').replace(/^\/+/, '').replace(/\/+$/, '');
   if (path === '') return { name: 'home' };
   if (path === 'browse') return { name: 'browse' };
   if (path === 'settings') return { name: 'settings' };

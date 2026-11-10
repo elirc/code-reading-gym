@@ -1,7 +1,8 @@
 // Checks plan/slots.yaml against the curriculum matrix (docs/spec.md as scaled by
 // docs/amendments.md A1: 75 / 75 / 50 slots per language) and the spread rules, then prints a
 // compact coverage report. Every 25-id window of a cell (001-025, 026-050, 051-075) must follow
-// the base recipe on its own, so the mix is the same throughout a cell. Exits 1 with a precise list of violations when anything is off.
+// the base recipe on its own, so the mix is the same throughout a cell. Only the gold slots
+// (plan/gold.yaml) are frozen. Exits 1 with a precise list of violations when anything is off.
 //   npm run plan:check            full report
 //   npm run plan:check -- --quiet violations and totals only
 import { existsSync, readFileSync } from 'node:fs';
@@ -16,15 +17,15 @@ import {
   scaledMaxDomainPerCell, scaledMinTraps, scaledQuestionsCount, scaledTopicCount,
 } from './lib/catalog.ts';
 import {
-  BRIEF_OVERLAP_MAX, BRIEF_WORDS, BUG_CLASSES, CATALOG_COVERAGE, GOLD_SLOT, LEVEL_LIST,
-  MIN_DOMAIN_USES_OVERALL, MIN_TRAPS_PER_CELL, NODE_FLAVOR_MIX, OPEN_ENDED_RANGE, PLAN_DOMAINS,
+  BRIEF_OVERLAP_MAX, BRIEF_WORDS, BUG_CLASSES, CATALOG_COVERAGE, CROSS_LANG_OVERLAP_MAX, GOLD_FILE, LEVEL_LIST,
+  MIN_DOMAIN_USES_OVERALL, MIN_LONG_BUGS, MIN_ROOMY_TRAPS, MIN_SHORT_PLAIN_CLEANS, MIN_TRAPS_PER_CELL, NODE_FLAVOR_MIX, OPEN_ENDED_RANGE, PLAN_DOMAINS,
   PYTHON_TYPED_RANGE, QUESTIONS_PER_CELL, SMELL_EXEMPT, SMELL_SHARE_WARN, TOPIC_KINDS,
 } from './plan-catalog.ts';
 import type { Kind, Lang, Level, Topic } from '../src/types.ts';
 
 const ROOT = resolve(process.env.CRG_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const FILE = join(ROOT, 'plan', 'slots.yaml');
-const BASE_FILE = join(ROOT, 'plan', 'src', 'base-300.yaml');
+const GOLD_PATH = join(ROOT, GOLD_FILE);
 const QUIET = process.argv.includes('--quiet');
 
 interface Slot {
@@ -275,17 +276,36 @@ for (const lang of LANGS) {
   }
 }
 
-// Slots 001-025 are the first plan and must not change (frozen copy in plan/src/base-300.yaml).
-if (existsSync(BASE_FILE)) {
-  const base = parseYaml(readFileSync(BASE_FILE, 'utf8')) as Slot[];
+// The gold slots are frozen: their snippets are already written (plan/gold.yaml).
+if (existsSync(GOLD_PATH)) {
+  const gold = parseYaml(readFileSync(GOLD_PATH, 'utf8')) as Slot[];
   const now = new Map(slots.map((s) => [s.id, s]));
-  for (const b of base) {
-    const cur = now.get(b.id);
-    if (!cur) bad(b.id, 'slot from the first plan is missing');
-    else if (JSON.stringify(cur) !== JSON.stringify(b)) bad(b.id, 'differs from the first plan (plan/src/base-300.yaml); slots 001-025 are frozen');
+  if (!Array.isArray(gold) || gold.length === 0) bad('plan', `${GOLD_FILE} lists no gold slots`);
+  for (const g of gold ?? []) {
+    const cur = now.get(g.id);
+    if (!cur) { bad(g.id, 'gold slot is missing from plan/slots.yaml'); continue; }
+    const keys = new Set([...Object.keys(g), ...Object.keys(cur)]);
+    for (const key of keys) {
+      const want = (g as unknown as Record<string, unknown>)[key]; const got = (cur as unknown as Record<string, unknown>)[key];
+      if (JSON.stringify(want) !== JSON.stringify(got)) bad(g.id, `gold slot is frozen: ${key} must be ${JSON.stringify(want)}, found ${JSON.stringify(got)}`);
+    }
   }
 } else {
-  warnings.push('plan/src/base-300.yaml not found; cannot confirm that slots 001-025 are unchanged');
+  bad('plan', `${GOLD_FILE} not found; the gold slots cannot be verified`);
+}
+
+// Length must not predict kind (council review 1): enough long bugs, a roomy trap, short plain cleans.
+for (const lang of LANGS) {
+  for (const level of LEVEL_LIST) {
+    const cell = cellOf(lang, level);
+    const where = `${lang}/${level}`;
+    const longBugs = cell.filter((s) => s.kind === 'bug' && s.length === 'long').length;
+    if (longBugs < MIN_LONG_BUGS[level]) bad(where, `${longBugs} long bug slot(s), need at least ${MIN_LONG_BUGS[level]} (a bug buried in a larger module)`);
+    const roomyTraps = cell.filter((s) => s.trap && s.length !== 'short').length;
+    if (roomyTraps < MIN_ROOMY_TRAPS) bad(where, `${roomyTraps} medium-or-long trap slot(s), need at least ${MIN_ROOMY_TRAPS}`);
+    const shortCleans = cell.filter((s) => s.kind === 'clean' && !s.trap && s.length === 'short').length;
+    if (shortCleans < MIN_SHORT_PLAIN_CLEANS) bad(where, `${shortCleans} short non-trap clean slot(s), need at least ${MIN_SHORT_PLAIN_CLEANS}`);
+  }
 }
 
 // Near-duplicate briefs: two briefs in one language that share most of their content words.
@@ -306,6 +326,21 @@ for (const lang of LANGS) {
       let shared = 0;
       for (const w of a.words) if (b.words.has(w)) shared++;
       if (shared / small > BRIEF_OVERLAP_MAX) bad(a.id, `brief shares ${Math.round((100 * shared) / small)}% of its content words with ${b.id}; make the scenarios clearly different`);
+    }
+  }
+}
+// Across languages: the same domain and primary with heavily overlapping wording is the same exercise twice.
+{
+  const all = slots.map((s) => ({ s, words: contentWords(s.brief) }));
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i]!; const b = all[j]!;
+      if (a.s.lang === b.s.lang || a.s.domain !== b.s.domain || a.s.primary[0] !== b.s.primary[0]) continue;
+      const small = Math.min(a.words.size, b.words.size);
+      if (small < 5) continue;
+      let shared = 0;
+      for (const w of a.words) if (b.words.has(w)) shared++;
+      if (shared / small > CROSS_LANG_OVERLAP_MAX) bad(a.s.id, `same domain and primary as ${b.s.id} (${a.s.domain}, ${a.s.primary[0]}) and ${Math.round((100 * shared) / small)}% shared content words; change the scenario or mechanism of one`);
     }
   }
 }
@@ -373,17 +408,6 @@ for (const c of CATALOG_COVERAGE) {
   if (!byBug && !bySmell) bad('plan', `catalog item \`${c.item}\` is not covered by any slot`);
 }
 
-// ---- 4. the gold slot ---------------------------------------------------------------------------------
-
-const gold = slots.find((s) => s.id === GOLD_SLOT.id);
-if (!gold) bad(GOLD_SLOT.id, 'the gold slot is missing');
-else {
-  for (const [key, want] of Object.entries(GOLD_SLOT)) {
-    const got = (gold as unknown as Record<string, unknown>)[key];
-    if (JSON.stringify(got) !== JSON.stringify(want)) bad(GOLD_SLOT.id, `gold slot ${key} must be ${JSON.stringify(want)}, found ${JSON.stringify(got)}`);
-  }
-}
-
 // ---- 5. report ------------------------------------------------------------------------------------------
 
 const TOPIC_SHORT: Record<Topic, string> = {
@@ -405,6 +429,8 @@ for (const lang of LANGS) {
     if (lang === 'react') extra.push(`legacy ${cell.filter((s) => s.legacy_class).map((s) => s.id.slice(-3)).join(',') || '-'}`);
     if (level === 'senior') extra.push(`open ${n((s) => !!s.open_ended)}`);
     extra.push(`max domain ${Math.max(0, ...count(cell, (s) => s.domain).values())}`);
+    extra.push(`long b/s/c ${n((s) => s.length === 'long' && s.kind === 'bug')}/${n((s) => s.length === 'long' && s.kind === 'smell')}/${n((s) => s.length === 'long' && s.kind === 'clean')}`);
+    extra.push(`short plain cleans ${n((s) => s.length === 'short' && s.kind === 'clean' && !s.trap)}`);
     lines.push(
       pad(`${lang}/${level}`, 18) +
       pad(TOPICS.map((t) => n((s) => s.topic === t)).join('/'), 44) +

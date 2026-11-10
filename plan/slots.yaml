@@ -1,7 +1,8 @@
 # Code Reading Gym slot plan: 800 slots = 4 languages x (75 junior + 75 mid + 50 senior). See docs/amendments.md A1.
 # Single source of truth for what each snippet is. Checked by `npm run plan:check`.
 # Writers never change this file; an unworkable brief is reported in the slot's NOTES.md.
-# Slots 001-025 of every cell are the first plan, unchanged (frozen copy: plan/src/base-300.yaml).
+# The four gold slots (plan/gold.yaml) are frozen because their snippets exist.
+# To change slots, edit this file or apply a patch with scripts/plan-patch.ts (see plan/patches/).
 #
 # Fields that apply to every slot: id, lang, level, topic, kind, primary, domain, length, questions, brief.
 # Conditional fields: refactorings (smell kind), trap (clean kind), typed (python),
@@ -44,7 +45,7 @@
   kind: clean
   primary: [keyword-only-options]
   domain: search
-  length: medium
+  length: short
   questions: false
   trap: false
   typed: true
@@ -107,12 +108,12 @@
   topic: refactoring
   kind: smell
   primary: [Dead Code, Lazy Element]
-  refactorings: [Inline Function]
+  refactorings: [Remove Dead Code, Inline Function]
   domain: inventory
   length: medium
   questions: true
   typed: false
-  brief: Stock-level module with branches after an unconditional return, an unused legacy SKU parser and one-line wrappers around dict.get
+  brief: Stock-level module with branches after an unconditional return, a private _parse_legacy_sku helper that nothing in the file calls and one-line wrappers around dict.get
 
 - id: py-junior-009
   lang: python
@@ -138,7 +139,7 @@
   questions: false
   trap: false
   typed: true
-  brief: Export reader class implementing __iter__ and __enter__/__exit__ to stream rows lazily in chunks and always close the file
+  brief: Export reader module with chunked reading, a header and dialect check, a typed row record and a small main, built on a class whose __iter__ and __enter__/__exit__ stream rows lazily and always close the file
 
 - id: py-junior-011
   lang: python
@@ -171,7 +172,7 @@
   kind: clean
   primary: [parametrized-boundary-cases]
   domain: billing-invoices
-  length: long
+  length: medium
   questions: true
   trap: false
   typed: true
@@ -184,7 +185,7 @@
   kind: bug
   primary: [wrong-boundary]
   domain: rate-limiting
-  length: short
+  length: medium
   questions: true
   typed: true
   brief: Fixed-window rate limiter admits a request while count <= limit, letting one extra request through in every window
@@ -273,10 +274,10 @@
   kind: bug
   primary: [inverted-condition]
   domain: auth-sessions
-  length: medium
+  length: long
   questions: true
   typed: true
-  brief: Session validator's remember-me branch compares expiry the wrong way round, accepting expired long-lived sessions and rejecting fresh ones
+  brief: Session module with create, refresh and validate functions; the remember-me branch of validate compares expiry the wrong way round, accepting expired long-lived sessions and rejecting fresh ones
 
 - id: py-junior-022
   lang: python
@@ -415,7 +416,7 @@
   questions: false
   trap: false
   typed: true
-  brief: Digest builder that filters with comprehensions, returns early on empty input and names each intermediate value for what it holds
+  brief: Digest builder in named parts, grouping by project, per-user quiet rules, subject and body builders and plain-text rendering, each filtering with comprehensions and returning early on empty input
 
 - id: py-junior-033
   lang: python
@@ -427,7 +428,7 @@
   length: short
   questions: true
   typed: false
-  brief: Report header's week-number helper divides the day of the year by 7 and stops there, so the first week of January is labelled week 0
+  brief: Report header's week-number helper, where week 1 is defined as 1 to 7 January, divides the day of the year by 7 and stops there, so those seven days are labelled week 0
 
 - id: py-junior-034
   lang: python
@@ -446,13 +447,13 @@
   level: junior
   topic: fundamentals
   kind: clean
-  primary: [tuple-assignment-evaluates-right-side-first]
+  primary: [fresh-inner-list-per-row]
   domain: scheduling-calendars
   length: short
   questions: true
   trap: true
   typed: true
-  brief: Slot swapper writes slots[i], slots[j] = slots[j], slots[i]; looks like the first assignment clobbers the second, but the right side is built first
+  brief: Seating grid built with [[None] * 7 for _ in range(5)]; looks like the shared-row bug, but the comprehension builds a fresh inner list for every row
 
 - id: py-junior-036
   lang: python
@@ -461,11 +462,11 @@
   kind: smell
   primary: [Long Function]
   refactorings: [Extract Function]
-  domain: iot-telemetry
+  domain: inventory
   length: long
   questions: false
   typed: false
-  brief: Sensor ingestion script whose single function reads a CSV, converts units, flags outliers, averages per device and writes a summary file
+  brief: Inventory recount CLI whose single main() indexes sys.argv by hand, loads two CSV files, matches SKUs, computes variances and prints a table
 
 - id: py-junior-037
   lang: python
@@ -475,7 +476,7 @@
   primary: [Long Parameter List, Data Clumps]
   refactorings: [Introduce Parameter Object]
   domain: scheduling-calendars
-  length: long
+  length: medium
   questions: true
   typed: true
   brief: create_meeting takes start_year, start_month, start_day, start_hour and the same four for the end, as does each of its four helper functions
@@ -487,10 +488,10 @@
   kind: bug
   primary: [catching-too-broadly]
   domain: file-import-export
-  length: medium
+  length: long
   questions: true
   typed: true
-  brief: Import script wraps row parsing in except Exception to skip bad rows, which also hides the KeyError from a renamed column and imports nothing
+  brief: Import script with reader, row parser and summary functions wraps row parsing in except Exception to skip bad rows, which also hides the KeyError from a renamed column and imports nothing
 
 - id: py-junior-039
   lang: python
@@ -511,12 +512,12 @@
   topic: refactoring
   kind: smell
   primary: [Deep Nesting]
-  refactorings: [Replace Nested Conditional with Guard Clauses]
+  refactorings: [Replace Nested Conditional with Guard Clauses, Decompose Conditional]
   domain: payments-webhooks
   length: medium
   questions: true
   typed: true
-  brief: Webhook handler nests signature, event-type, duplicate, amount and currency checks six levels deep, with the real work at the innermost indent
+  brief: Webhook handler nests signature, event-type, duplicate, amount and currency checks six levels deep, the innermost guarded by a five-clause boolean condition
 
 - id: py-junior-041
   lang: python
@@ -528,7 +529,7 @@
   length: medium
   questions: false
   typed: true
-  brief: Attachment reader checks containment by testing that the path string starts with "/srv/files", so a sibling folder such as /srv/files-private passes
+  brief: Attachment reader takes its root directory as a parameter and checks containment by testing that the joined path string starts with the root, so a sibling folder such as files-private passes
 
 - id: py-junior-042
   lang: python
@@ -562,7 +563,7 @@
   kind: clean
   primary: [enum-instead-of-string-codes]
   domain: job-queues
-  length: medium
+  length: short
   questions: false
   trap: false
   typed: true
@@ -574,7 +575,7 @@
   topic: refactoring
   kind: smell
   primary: [bare except]
-  refactorings: [Extract Function]
+  refactorings: [Narrow Exception]
   domain: caching
   length: short
   questions: true
@@ -625,12 +626,12 @@
   topic: refactoring
   kind: smell
   primary: [Magic Literals]
-  refactorings: [Replace Magic Literal]
+  refactorings: [Replace Magic Literal, Extract Variable]
   domain: shipping
   length: medium
   questions: false
   typed: true
-  brief: Parcel surcharge rules compare weight and girth against bare 22.5, 150 and 274 and add unexplained fees of 4.75 and 18 across several branches
+  brief: Parcel surcharge rule is one long boolean expression comparing weight and girth against bare 22.5, 150 and 274, followed by unexplained fees of 4.75 and 18
 
 - id: py-junior-050
   lang: python
@@ -639,7 +640,7 @@
   kind: bug
   primary: [falsy-zero]
   domain: inventory
-  length: short
+  length: medium
   questions: true
   typed: false
   brief: Reorder check uses `if not threshold:` to detect a missing threshold, so items with a deliberate threshold of 0 get the default of 10
@@ -662,12 +663,12 @@
   topic: refactoring
   kind: smell
   primary: [Dead Code]
-  refactorings: [Inline Function]
+  refactorings: [Remove Dead Code]
   domain: chat
   length: long
   questions: false
   typed: false
-  brief: Chat formatter module keeps a commented-out emoji parser, a debug switch that is always False and two helpers nothing imports
+  brief: Chat formatter module keeps a commented-out emoji parser, a DEBUG constant that is always False guarding two branches and two private helpers nothing in the file calls
 
 - id: py-junior-053
   lang: python
@@ -789,12 +790,12 @@
   level: junior
   topic: logic
   kind: bug
-  primary: [off-by-one]
-  domain: file-import-export
+  primary: [timezone-date-math]
+  domain: notifications
   length: short
   questions: false
   typed: false
-  brief: Import error report numbers rows from enumerate's default 0 and forgets the header line, so every reported line is two lower than the spreadsheet shows
+  brief: Reminder due check compares the stored UTC due time with the user's local wall-clock time, passed in as now, as if both were UTC, so users east of UTC are reminded hours early
 
 - id: py-junior-063
   lang: python
@@ -839,13 +840,13 @@
   level: junior
   topic: api-naming
   kind: clean
-  primary: [dataclass-validates-in-post-init]
+  primary: [pydantic-model-with-field-constraints]
   domain: billing-invoices
-  length: long
+  length: medium
   questions: true
   trap: false
   typed: true
-  brief: Invoice line dataclass that validates quantity and price in __post_init__ and exposes a total property, so no caller recomputes it
+  brief: Invoice line as a pydantic model with constrained quantity and price fields and a computed total, so invalid lines fail at construction and no caller recomputes the total
 
 - id: py-junior-067
   lang: python
@@ -854,10 +855,10 @@
   kind: bug
   primary: [secrets-in-code-or-logs]
   domain: auth-sessions
-  length: medium
+  length: long
   questions: true
   typed: true
-  brief: Login function writes the submitted username and password to the debug log whenever authentication fails
+  brief: Login service module with lookup, lockout counting and audit helpers; on a failed attempt it writes the submitted username and password to the debug log
 
 - id: py-junior-068
   lang: python
@@ -1000,7 +1001,7 @@
   length: medium
   questions: true
   typed: true
-  brief: Stock transfer decrements the source warehouse in sqlite3, then raises on an unknown destination, committing the deduction with nothing credited
+  brief: Stock transfer's debit helper commits its own sqlite3 statement; the destination check then raises on an unknown warehouse, leaving the deduction committed and nothing credited
 
 - id: py-mid-004
   lang: python
@@ -1102,7 +1103,7 @@
   length: long
   questions: true
   typed: true
-  brief: SQLAlchemy order report loops over orders and lazily loads each customer and its line items, issuing queries per row
+  brief: SQLAlchemy order report loops over orders and lazily loads each customer and its line items, issuing queries per row; observable by counting statements through an engine event listener
 
 - id: py-mid-012
   lang: python
@@ -1124,10 +1125,10 @@
   kind: bug
   primary: [timezone-date-math]
   domain: scheduling-calendars
-  length: medium
+  length: long
   questions: false
   typed: true
-  brief: Recurring-meeting generator adds seven days in UTC, so a 09:00 local meeting moves to 10:00 once daylight saving changes
+  brief: Recurring-meeting module with rule parsing and occurrence generation adds seven days in UTC, so a 09:00 local meeting moves to 10:00 once daylight saving changes (zoneinfo, fixed dates)
 
 - id: py-mid-014
   lang: python
@@ -1164,7 +1165,7 @@
   length: medium
   questions: false
   typed: true
-  brief: Typing-indicator debouncer starts a new asyncio sleep task per keystroke without cancelling the previous one, so an old timer clears a newer typing state
+  brief: Typing-indicator debouncer starts a new delayed task per keystroke without cancelling the previous one, so an old timer clears a newer typing state; the delay is injected so the test decides which timer fires first
 
 - id: py-mid-017
   lang: python
@@ -1185,12 +1186,12 @@
   topic: errors
   kind: smell
   primary: [bare except]
-  refactorings: [Extract Function]
+  refactorings: [Narrow Exception]
   domain: job-queues
   length: medium
   questions: true
   typed: false
-  brief: Queue worker loop wraps fetch, handle and ack in one bare except that logs "failed" and carries on, treating Ctrl-C and typos as bad jobs
+  brief: Queue worker wraps fetch, handle and ack in one bare except that logs "failed" and carries on, so a broker outage, a handler bug and a failed ack all look alike in the log
 
 - id: py-mid-019
   lang: python
@@ -1252,7 +1253,7 @@
   length: short
   questions: true
   typed: false
-  brief: Flag rollout builder copies a default rules template with dict.copy(), so the nested segment lists stay shared between environments
+  brief: Default rules template is built by a functools.cache'd function, so every environment receives the same dict and a segment appended for one environment appears in all of them
 
 - id: py-mid-024
   lang: python
@@ -1261,7 +1262,7 @@
   kind: clean
   primary: [fakes-and-injected-clock]
   domain: notifications
-  length: long
+  length: medium
   questions: false
   trap: false
   typed: true
@@ -1314,8 +1315,8 @@
   domain: geolocation
   length: short
   questions: false
-  typed: false
-  brief: Geocoder client retries a rate-limited request five times in a tight loop with no sleep, spending every attempt within a few milliseconds
+  typed: true
+  brief: Geocoder client retries a rate-limited request five times in a tight loop without calling its injected sleep, spending every attempt within a few milliseconds
 
 - id: py-mid-029
   lang: python
@@ -1412,13 +1413,13 @@
   level: mid
   topic: errors
   kind: clean
-  primary: [collect-row-errors-raise-once]
+  primary: [cli-reports-row-errors-and-exits-nonzero]
   domain: file-import-export
   length: long
   questions: true
   trap: false
   typed: true
-  brief: Bulk importer collects per-row validation errors into a report object and raises once at the end, while unexpected exceptions still propagate at once
+  brief: argparse-based import CLI collects per-row validation errors into a report, prints it and exits with status 1, while unexpected exceptions still propagate with a traceback
 
 - id: py-mid-037
   lang: python
@@ -1429,7 +1430,7 @@
   domain: chat
   length: medium
   questions: true
-  typed: true
+  typed: false
   brief: Async message handler calls save_message() without await, so the coroutine never runs and messages are acknowledged but never stored
 
 - id: py-mid-038
@@ -1442,7 +1443,7 @@
   length: long
   questions: false
   typed: true
-  brief: Event flush thread catches every exception in its loop and continues without logging, so one serialization error drops batches forever while the service looks healthy
+  brief: Event flusher's flush_once(), run in a loop by a background thread, catches every exception and returns without logging, so one serialization error silently drops each later batch
 
 - id: py-mid-039
   lang: python
@@ -1556,7 +1557,7 @@
   length: medium
   questions: false
   typed: true
-  brief: Invoice splitter rounds each of n equal float shares to cents independently, so three shares of 100.00 add up to 99.99
+  brief: Invoice tax line rounds a float product with round(amount * rate, 2); a value of 2.675 comes out as 2.67 where the tax rules require half-up 2.68, because the float sits just below the half
 
 - id: py-mid-048
   lang: python
@@ -1568,7 +1569,7 @@
   length: short
   questions: false
   typed: false
-  brief: Duplicate SKU finder tests `sku in seen_list` for every row of the import, turning a 50,000-row file into over a billion comparisons
+  brief: Duplicate SKU finder tests `sku in seen_list` for every row of the import, going quadratic on large files; observable by counting equality comparisons on the SKU keys
 
 - id: py-mid-049
   lang: python
@@ -1606,7 +1607,7 @@
   length: short
   questions: false
   typed: false
-  brief: Rollout helper assigns enabled_flags = [...] inside a function without `global`, creating a local, so the module-level list other code reads never changes
+  brief: Rollout helper assigns enabled_flags = [...] inside a function without `global` and returns its length, creating a local, so the module-level list other code reads never changes
 
 - id: py-mid-052
   lang: python
@@ -1708,7 +1709,7 @@
   length: short
   questions: true
   typed: false
-  brief: Product class wraps every attribute in get_name, set_name, get_price and set_price pairs, which callers chain where plain attributes would do
+  brief: Product class ported from Java keeps get_/is_/has_ accessors plus hand-written equals(), to_string() and compare_to() methods that callers must remember to use in place of ==, str() and sorted()
 
 - id: py-mid-060
   lang: python
@@ -1740,12 +1741,12 @@
   level: mid
   topic: performance
   kind: bug
-  primary: [whole-file-in-memory]
+  primary: [blocking-event-loop]
   domain: analytics-events
   length: short
   questions: true
   typed: false
-  brief: Log summariser calls readlines() on a multi-gigabyte event log only to count the lines that start with one prefix
+  brief: Async ingest endpoint calls the blocking post() of its injected HTTP client inside async def, so no other coroutine runs meanwhile; observable by a ticker task that records no ticks during the call
 
 - id: py-mid-063
   lang: python
@@ -1766,7 +1767,7 @@
   topic: testing
   kind: smell
   primary: [Global or Mutable Shared Data]
-  refactorings: [Encapsulate Variable, Introduce Parameter Object]
+  refactorings: [Inject Dependency]
   domain: billing-invoices
   length: medium
   questions: true
@@ -1797,7 +1798,7 @@
   length: long
   questions: true
   typed: true
-  brief: Webhook router tests isinstance against five event classes in its handle, describe and audit functions, each ladder ending in a silent else
+  brief: Webhook payload serializer walks values with isinstance ladders over datetime, Decimal, Enum, bytes and dataclasses in its encode, redact and size-estimate functions, each ending in a silent fallback
 
 - id: py-mid-067
   lang: python
@@ -1816,12 +1817,12 @@
   level: mid
   topic: logic
   kind: bug
-  primary: [off-by-one]
-  domain: notifications
+  primary: [sort-comparator]
+  domain: job-queues
   length: medium
   questions: false
   typed: false
-  brief: Digest's unread counter computes len(items) - last_read_index, counting the last item the user already read as unread
+  brief: "Ticket queue orders jobs with sorted(jobs, key=lambda j: j.priority) over the labels \"high\", \"medium\" and \"low\", which sorts alphabetically and runs low-priority jobs before medium ones"
 
 - id: py-mid-069
   lang: python
@@ -1978,7 +1979,7 @@
   kind: clean
   primary: [protocol-port-with-adapters]
   domain: geolocation
-  length: long
+  length: medium
   questions: false
   trap: false
   typed: true
@@ -1996,7 +1997,7 @@
   questions: true
   typed: false
   open_ended: false
-  brief: API token check written as `provided in expected` instead of a constant-time equality, so any substring of the token, even empty, authenticates
+  brief: API token check was `token in VALID_TOKENS` over a list; the setting later became one comma-separated string from the environment, so `in` is now a substring test and any fragment, even empty, authenticates
 
 - id: py-senior-007
   lang: python
@@ -2019,11 +2020,11 @@
   kind: bug
   primary: [race-condition]
   domain: inventory
-  length: short
+  length: medium
   questions: false
   typed: false
   open_ended: false
-  brief: Threaded stock reservation checks availability and then decrements in separate statements without a lock, overselling under concurrent requests
+  brief: Threaded stock reservation checks availability and then decrements through a small store object without a lock; the test's store holds both threads at a Barrier inside available(), so both read before either writes
 
 - id: py-senior-009
   lang: python
@@ -2032,7 +2033,7 @@
   kind: clean
   primary: [pure-steps-with-io-at-the-edge]
   domain: analytics-events
-  length: medium
+  length: short
   questions: true
   trap: false
   typed: true
@@ -2060,11 +2061,11 @@
   kind: bug
   primary: [retry-without-idempotency]
   domain: payments-webhooks
-  length: medium
+  length: long
   questions: true
   typed: true
   open_ended: false
-  brief: Payout worker retries a timed-out provider POST without an idempotency key, so a slow first attempt that succeeded is paid twice
+  brief: Payout worker module with batching, provider client and ledger update retries a timed-out provider POST without an idempotency key, so a slow first attempt that succeeded is paid twice
 
 - id: py-senior-012
   lang: python
@@ -2091,7 +2092,7 @@
   questions: true
   typed: false
   open_ended: false
-  brief: Export uploader calls read() on a multi-gigabyte file to hash it before streaming the upload, instead of hashing in chunks
+  brief: Export uploader streams the file in chunks but also appends every chunk to a list so it can hash b"".join(parts) at the end, holding the whole file; observable through the injected hasher receiving one whole-file update
 
 - id: py-senior-014
   lang: python
@@ -2146,7 +2147,7 @@
   questions: false
   typed: false
   open_ended: false
-  brief: Reverse-geocode client memoizes results in a module dict keyed by raw float coordinates, which grows without bound and almost never hits
+  brief: Reverse-geocode client memoizes results in a module dict keyed by raw float coordinates, which never evicts and almost never hits; observable by the dict's size after many nearby lookups
 
 - id: py-senior-018
   lang: python
@@ -2159,7 +2160,7 @@
   questions: false
   typed: false
   open_ended: false
-  brief: Job queue consumer unpickles task payloads taken from a shared broker stub, so whoever can enqueue chooses what gets called
+  brief: Job queue consumer reads a dotted path from each JSON payload, resolves it with importlib.import_module and getattr and calls it, so whoever can enqueue chooses the callable
 
 - id: py-senior-019
   lang: python
@@ -2214,7 +2215,7 @@
   questions: false
   typed: true
   open_ended: false
-  brief: Report export task catches provider errors in a thread pool and raises RuntimeError(str(exc)) without chaining, erasing the type and traceback
+  brief: Report export pool workers return str(exc) in their result, and the coordinator raises RuntimeError(first_error) after the pool has finished, outside any except block, so the original type and traceback are gone
 
 - id: py-senior-023
   lang: python
@@ -2254,8 +2255,8 @@
   length: medium
   questions: true
   typed: true
-  open_ended: false
-  brief: Device gateway classes declare handlers = [] and stats = {} at class level; it works only because one gateway exists per process
+  open_ended: true
+  brief: Gateway base class declares handlers = {} and registers through a classmethod, so the telemetry and command gateway subclasses silently share one registry; the write-up weighs per-class registries against an explicit registry object
 
 - id: py-senior-026
   lang: python
@@ -2268,7 +2269,7 @@
   questions: true
   typed: false
   open_ended: false
-  brief: Two workers can claim the same pending export, because the claim is a SELECT followed by an UPDATE that does not re-check the status
+  brief: Two workers can claim the same pending export, because claim() runs a SELECT and then an UPDATE that does not re-check the status; a hook between the two lets the test interleave two sqlite3 connections
 
 - id: py-senior-027
   lang: python
@@ -2281,7 +2282,7 @@
   questions: true
   typed: true
   open_ended: false
-  brief: Conversation list endpoint serialises each conversation by querying its last message and unread count separately, two extra queries per row
+  brief: Django-style conversation list view serialises each conversation by querying its last message and unread count separately, two extra queries per row; observable through a query-counting wrapper on the repository
 
 - id: py-senior-028
   lang: python
@@ -2295,7 +2296,7 @@
   trap: false
   typed: true
   open_ended: false
-  brief: Archive extractor resolves every member path and rejects any that leaves the target directory, along with symlinks, before writing anything
+  brief: Archive extractor uses tarfile, validates every member path against the target directory before writing anything, so extraction is all-or-nothing, and passes filter="data" as a second layer
 
 - id: py-senior-029
   lang: python
@@ -2308,8 +2309,8 @@
   length: short
   questions: false
   typed: false
-  open_ended: false
-  brief: enqueue(task, args, 3, True, False, None, 60, "default") is the public API, and each calling service has its own convention for the positions
+  open_ended: true
+  brief: enqueue(task, args, 3, True, False, None, 60, "default") is a public API that three services call with different positional conventions; the write-up covers migrating the signature without breaking them
 
 - id: py-senior-030
   lang: python
@@ -2386,7 +2387,7 @@
   kind: clean
   primary: [opaque-cursor-page-contract]
   domain: chat
-  length: medium
+  length: short
   questions: false
   trap: false
   typed: true
@@ -2419,7 +2420,7 @@
   questions: true
   typed: true
   open_ended: true
-  brief: Report engine defines an AbstractExporterFactory, a visitor and config-driven hooks for formats nobody has requested, while only CSV exists
+  brief: Report query API grew a version argument, a tenant_id=None multi-tenant branch, **options passed through four layers and a one-method ReportSource base class, none of which has a second caller or value
 
 - id: py-senior-038
   lang: python
@@ -2433,7 +2434,7 @@
   trap: true
   typed: true
   open_ended: false
-  brief: Stock transfer sorts its two warehouse locks by id before acquiring them; looks arbitrary, but a fixed order is what rules out deadlock
+  brief: Stock transfer sorts its two warehouse locks by id and later releases them in that same order instead of reversed; looks wrong, but only the acquisition order matters for deadlock
 
 - id: py-senior-039
   lang: python
@@ -2456,7 +2457,7 @@
   kind: bug
   primary: [missing-authorization-idor]
   domain: user-settings
-  length: short
+  length: medium
   questions: false
   typed: true
   open_ended: false
@@ -2528,7 +2529,7 @@
   trap: true
   typed: true
   open_ended: false
-  brief: Module-level SETTINGS object is built once at import; looks like shared global state, but it is a frozen dataclass that no code can mutate
+  brief: Module-level SETTINGS object is built once at import; looks like shared global state, but it is a frozen dataclass whose fields are tuples and frozensets, so nothing can mutate it
 
 - id: py-senior-046
   lang: python
@@ -2569,7 +2570,7 @@
   questions: true
   typed: true
   open_ended: false
-  brief: asyncio consumer acknowledges each message before its handler task has finished, so a crash mid-handler loses that notification for good
+  brief: asyncio consumer acknowledges each message before its handler task has finished, so a crash mid-handler loses that notification; the handler waits on an asyncio.Event the test controls
 
 - id: py-senior-049
   lang: python
@@ -2645,7 +2646,7 @@
   kind: clean
   primary: [options-object-with-defaults]
   domain: notifications
-  length: medium
+  length: short
   questions: false
   trap: false
   brief: Notification formatter that takes one typed options object with defaults and returns a readonly result, so call sites read by name
@@ -2657,7 +2658,7 @@
   kind: bug
   primary: [reference-vs-value]
   domain: inventory
-  length: short
+  length: medium
   questions: true
   brief: "Bin snapshot created with new Array(n).fill({ qty: 0 }), so updating one bin's quantity changes every bin"
 
@@ -2679,7 +2680,7 @@
   kind: clean
   primary: [small-pure-functions-injected-clock]
   domain: rate-limiting
-  length: long
+  length: medium
   questions: false
   trap: false
   brief: Sliding-window counter module built from small pure functions, named constants, readonly types and an injected clock
@@ -2703,9 +2704,9 @@
   kind: bug
   primary: [prototype-pollution]
   domain: user-settings
-  length: medium
+  length: long
   questions: false
-  brief: Deep merge for user preferences recurses into any key, so a parsed JSON payload with __proto__ adds properties to every object
+  brief: User preferences module with load, validate and deep-merge functions; the merge recurses into any key, so a parsed JSON payload with __proto__ adds properties to every object
 
 - id: ts-junior-010
   lang: typescript
@@ -2716,7 +2717,7 @@
   domain: search
   length: short
   questions: true
-  brief: Search result ranker sorts by score with a comparator that returns the boolean a.score < b.score instead of a number
+  brief: "Search result ranker sorts by score with the comparator (a, b) => (a.score < b.score ? 1 : 0), which never returns a negative number, so results come back in their original order"
 
 - id: ts-junior-011
   lang: typescript
@@ -2740,7 +2741,7 @@
   length: medium
   questions: true
   trap: true
-  brief: Rollout check is hash % 100 < percent; looks off by one, but with buckets 0 to 99 it gives nobody at 0 and everyone at 100
+  brief: Rollout check is hash % 100 < percent over an unsigned 32-bit hash (>>> 0); looks off by one, but buckets 0 to 99 give nobody at 0 and everyone at 100
 
 - id: ts-junior-013
   lang: typescript
@@ -2783,11 +2784,11 @@
   topic: refactoring
   kind: smell
   primary: [Comments as Deodorant, Dead Code]
-  refactorings: [Extract Function, Rename]
+  refactorings: [Extract Function, Rename, Remove Dead Code]
   domain: inventory
   length: long
   questions: true
-  brief: Reorder helper where comments narrate cryptic expressions step by step, beside a commented-out older algorithm and an exported function nothing calls
+  brief: Reorder helper where comments narrate cryptic expressions step by step, beside a commented-out older algorithm and an unexported function nothing in the file calls
 
 - id: ts-junior-017
   lang: typescript
@@ -2914,19 +2915,19 @@
   domain: chat
   length: short
   questions: false
-  brief: Message window helper returns messages.slice(start, start + size - 1), so every page shows one message fewer than requested
+  brief: "Reply permalinks label each reply with its zero-based array index, so the first reply reads #0 and \"jump to reply #3\" lands one reply early"
 
 - id: ts-junior-028
   lang: typescript
   level: junior
   topic: fundamentals
   kind: clean
-  primary: [const-binds-the-name-not-the-contents]
+  primary: [defensive-copy-on-read]
   domain: rate-limiting
   length: short
   questions: true
   trap: true
-  brief: Limiter declares its timestamps array with const and still pushes to it; looks contradictory, but const fixes the binding and not the contents
+  brief: Limiter returns timestamps.slice() to callers and keeps pushing to its own array; looks like wasted copying, but it is what stops callers mutating limiter state
 
 - id: ts-junior-029
   lang: typescript
@@ -2982,9 +2983,9 @@
   kind: bug
   primary: [missing-await]
   domain: file-import-export
-  length: medium
+  length: long
   questions: false
-  brief: Import function pushes parsed rows inside rows.forEach(async ...) and returns the result array before any callback has finished
+  brief: Import module with tokenizer, row mapper and reporter pushes parsed rows inside rows.forEach(async ...) and returns the result array before any callback has finished
 
 - id: ts-junior-034
   lang: typescript
@@ -3005,7 +3006,7 @@
   kind: clean
   primary: [narrowing-unknown-in-catch]
   domain: job-queues
-  length: long
+  length: medium
   questions: false
   trap: false
   brief: Job runner narrows the unknown caught value with instanceof, records the failures it expects and rethrows anything it does not recognise
@@ -3043,7 +3044,7 @@
   domain: search
   length: medium
   questions: true
-  brief: Search wrapper catches the client's error and throws new Error("search failed"), dropping the cause, the status code and the query involved
+  brief: Search wrapper catches the client's error, logs only err.message and rethrows that string, so callers receive a bare string with no stack, status code or instanceof check
 
 - id: ts-junior-039
   lang: typescript
@@ -3062,11 +3063,11 @@
   topic: refactoring
   kind: smell
   primary: [Dead Code, Lazy Element]
-  refactorings: [Inline Function]
+  refactorings: [Remove Dead Code, Inline Function]
   domain: notifications
   length: medium
   questions: false
-  brief: Notification utilities file exports wrappers such as isNil(x) and toStr(x) that add nothing, plus two functions that no module imports
+  brief: Notification utilities file has wrappers such as isNil(x) and toStr(x) that add nothing, plus two unexported functions that nothing in the file calls
 
 - id: ts-junior-041
   lang: typescript
@@ -3089,7 +3090,7 @@
   domain: caching
   length: short
   questions: true
-  brief: Cache module whose functions g, s2 and clr take arguments k, v and n, and whose one exported type is called Thing
+  brief: "Cache module whose names are real words that mislead: refresh() deletes the entry, size is a byte count and ttl holds an absolute expiry timestamp"
 
 - id: ts-junior-043
   lang: typescript
@@ -3111,7 +3112,7 @@
   domain: iot-telemetry
   length: medium
   questions: false
-  brief: Reading parser wraps JSON.parse in try/catch and returns the previous reading from the catch, so a corrupt frame silently repeats stale data
+  brief: Batch uploader skips a reading whose store write throws and still returns the full batch size as accepted, so the device deletes readings that were never stored
 
 - id: ts-junior-045
   lang: typescript
@@ -3143,7 +3144,7 @@
   topic: refactoring
   kind: smell
   primary: [Deep Nesting]
-  refactorings: [Replace Nested Conditional with Guard Clauses]
+  refactorings: [Replace Nested Conditional with Guard Clauses, Decompose Conditional]
   domain: payments-webhooks
   length: medium
   questions: true
@@ -3202,7 +3203,7 @@
   topic: refactoring
   kind: smell
   primary: [unsafe as assertions]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: user-settings
   length: short
   questions: false
@@ -3217,7 +3218,7 @@
   domain: billing-invoices
   length: medium
   questions: false
-  brief: Next-billing-date helper adds a month with setMonth, so a subscription started on January 31st renews on March 3rd
+  brief: Next-billing-date helper adds a month with setMonth on dates built with the local constructor, so a subscription started on January 31st 2025 renews on March 3rd
 
 - id: ts-junior-054
   lang: typescript
@@ -3236,12 +3237,12 @@
   level: junior
   topic: logic
   kind: clean
-  primary: [exhaustive-switch-with-never]
+  primary: [half-open-interval-with-named-boundaries]
   domain: payments-webhooks
   length: medium
   questions: true
   trap: false
-  brief: Payment status label function switches over a literal union with a never-typed default that stops compiling when a status is added
+  brief: "Refund window check over half-open [start, end) intervals with the boundary cases named in the code: a refund at the exact end instant is rejected and one at the start is accepted"
 
 - id: ts-junior-056
   lang: typescript
@@ -3272,10 +3273,10 @@
   topic: errors
   kind: bug
   primary: [errors-as-null]
-  domain: geolocation
+  domain: billing-invoices
   length: medium
   questions: true
-  brief: parseCoordinate returns NaN for malformed input, and callers add it into their averages, producing NaN centroids with no error anywhere
+  brief: Price lookup writes prices.get(sku)!.amount to silence the compiler, so an unknown SKU surfaces as a TypeError deep inside the total calculation instead of a clear error
 
 - id: ts-junior-059
   lang: typescript
@@ -3284,7 +3285,7 @@
   kind: clean
   primary: [readonly-input-explicit-return]
   domain: analytics-events
-  length: medium
+  length: short
   questions: false
   trap: false
   brief: Percentile function that takes a ReadonlyArray, declares its return type and makes the empty-input result visible as undefined in the signature
@@ -3296,7 +3297,7 @@
   kind: bug
   primary: [falsy-zero]
   domain: inventory
-  length: short
+  length: medium
   questions: true
   brief: "Quantity label is built with qty ? String(qty) : \"n/a\", so a product with zero units in stock is shown as \"n/a\""
 
@@ -3344,19 +3345,19 @@
   domain: reporting
   length: medium
   questions: false
-  brief: Monthly totals are ordered with the default sort(), which compares numbers as strings and places 1000 before 200
+  brief: Monthly totals are sorted by their month label with localeCompare, so the report runs Apr, Aug, Dec instead of calendar order
 
 - id: ts-junior-065
   lang: typescript
   level: junior
   topic: fundamentals
   kind: clean
-  primary: [destructured-map-entries]
+  primary: [compare-by-normalised-key]
   domain: cms-content
   length: long
   questions: false
   trap: false
-  brief: Tag statistics module iterates Map entries with destructuring, uses for...of with an early break and returns readonly views of its results
+  brief: "Tag statistics module built on value equality done right: it normalises tags once, compares by the normalised key and documents why === on the tag objects would not work"
 
 - id: ts-junior-066
   lang: typescript
@@ -3364,11 +3365,11 @@
   topic: refactoring
   kind: smell
   primary: [Dead Code]
-  refactorings: [Inline Function]
+  refactorings: [Remove Dead Code]
   domain: payments-webhooks
   length: long
   questions: true
-  brief: Payment status mapper keeps a case for a retired provider, a default branch after exhaustive returns and an export nothing uses
+  brief: Payment status mapper keeps a case for a retired provider that the union no longer allows, a default branch after exhaustive returns and a private helper with no caller
 
 - id: ts-junior-067
   lang: typescript
@@ -3391,7 +3392,7 @@
   domain: billing-invoices
   length: long
   questions: true
-  brief: Case runner for a discount function lists five ordinary carts and no empty cart or 100% coupon, so a version that divides by zero passes
+  brief: Discount module with the function under test, a case type, a runner that reports failures and a dozen ordinary carts, but no empty cart or 100% coupon, so a version that divides by zero passes
 
 - id: ts-junior-069
   lang: typescript
@@ -3410,12 +3411,12 @@
   level: junior
   topic: refactoring
   kind: smell
-  primary: [stringly-typed state]
-  refactorings: [Replace Conditional with Lookup Table]
+  primary: [any leaking across boundaries]
+  refactorings: [Parse at Boundary]
   domain: notifications
   length: short
   questions: false
-  brief: Notification channel travels as a plain string and is matched against 'email', 'Email' and 'EMAIL' in different functions
+  brief: Notification payload parser returns any, so callers read payload.user.email unchecked and a renamed field would fail only at runtime
 
 - id: ts-junior-071
   lang: typescript
@@ -3581,7 +3582,7 @@
   domain: payments-webhooks
   length: medium
   questions: true
-  brief: Log redaction utility matches header names by exact case, so a lowercase "authorization" header and nested card fields are written in full
+  brief: Log redaction utility matches header names by exact case, so a lowercase "authorization" header is written to the log in full
 
 - id: ts-mid-010
   lang: typescript
@@ -3615,7 +3616,7 @@
   domain: job-queues
   length: medium
   questions: true
-  brief: Generic retry helper loops straight into the next attempt up to maxAttempts with no delay between tries, hammering a struggling dependency
+  brief: Generic retry helper loops straight into the next attempt up to maxAttempts without calling its injected sleep, hammering a struggling dependency
 
 - id: ts-mid-013
   lang: typescript
@@ -3623,7 +3624,7 @@
   topic: refactoring
   kind: smell
   primary: [unsafe as assertions]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: analytics-events
   length: long
   questions: true
@@ -3686,7 +3687,7 @@
   length: short
   questions: true
   trap: true
-  brief: Debounce utility clears its timer on every call and fires once with the latest arguments; looks like dropped calls, which is the contract
+  brief: Debounce utility never resets its timer id after firing, so the next call runs clearTimeout on a stale id; looks like a bug, but clearing a finished timer is harmless
 
 - id: ts-mid-019
   lang: typescript
@@ -3791,7 +3792,7 @@
   domain: search
   length: short
   questions: false
-  brief: search(query, true, false, true), where the three flags mean fuzzy, includeArchived and highlight
+  brief: includeArchived is accepted by search() and threaded unchanged through three internal helpers, each of which branches on it again
 
 - id: ts-mid-028
   lang: typescript
@@ -3802,7 +3803,7 @@
   domain: notifications
   length: long
   questions: false
-  brief: Dispatcher maps recipients to send() promises and neither awaits nor collects them, so one rejected send becomes an unhandled rejection
+  brief: Dispatcher maps recipients to send() promises and neither awaits nor collects them, so failures vanish; the test's fake send returns an already-handled rejection and asserts on the failed recipients dispatch reports
 
 - id: ts-mid-029
   lang: typescript
@@ -3822,10 +3823,10 @@
   topic: logic
   kind: bug
   primary: [async-ordering]
-  domain: search
+  domain: reporting
   length: medium
   questions: true
-  brief: Typeahead controller awaits each fetch and assigns its result unconditionally, so a slow response for "re" overwrites the results for "react"
+  brief: Report view-model starts a load on every filter change and applies whichever load finishes last, so a slow load for the old date range replaces the newer one; the test resolves controlled promises out of order
 
 - id: ts-mid-031
   lang: typescript
@@ -3868,12 +3869,12 @@
   level: mid
   topic: logic
   kind: clean
-  primary: [closure-state-per-factory-call]
+  primary: [one-shared-sequence-on-purpose]
   domain: job-queues
   length: short
   questions: true
   trap: true
-  brief: createSequence returns a function that increments a captured counter; looks like every sequence shares one counter, but each call captures its own
+  brief: createSequence is called once at module level and the returned function is shared by two queues on purpose; looks like the shared-counter bug, but ids must be unique across both queues
 
 - id: ts-mid-035
   lang: typescript
@@ -3919,7 +3920,7 @@
   domain: payments-webhooks
   length: medium
   questions: true
-  brief: Payment retry loop runs while attempt <= maxRetries starting from zero, making one more charge attempt than the configuration allows
+  brief: Payment retry loop runs while attempt <= maxAttempts starting from zero, where maxAttempts is documented as the total number of charge attempts, so it charges once more than allowed
 
 - id: ts-mid-039
   lang: typescript
@@ -4011,7 +4012,7 @@
   domain: cms-content
   length: short
   questions: true
-  brief: Markdown render cache keeps every rendered revision in a Map keyed by content hash and never deletes an entry
+  brief: Markdown render cache keeps every rendered revision in a Map keyed by content hash and never deletes an entry; observable by its size after many revisions of one page
 
 - id: ts-mid-047
   lang: typescript
@@ -4023,7 +4024,7 @@
   domain: file-import-export
   length: medium
   questions: true
-  brief: CsvParser class has currentRow, pendingQuote and errorsSoFar fields that only parse() sets, and other methods read them as undefined before it runs
+  brief: ExportJob carries resumeOffset, lastChunkChecksum and retryAfter, meaningful only while a resumed upload is in flight and null otherwise, with a null check in every method
 
 - id: ts-mid-048
   lang: typescript
@@ -4055,7 +4056,7 @@
   topic: api-naming
   kind: smell
   primary: [any leaking across boundaries]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: cms-content
   length: short
   questions: true
@@ -4070,7 +4071,7 @@
   domain: billing-invoices
   length: short
   questions: false
-  brief: Split-bill helper rounds each share with Math.round(total / n * 100) / 100, so 10.00 split three ways adds up to 9.99
+  brief: Split-bill helper rounds each share with Math.round(total / n * 100) / 100, so 10.00 split three ways adds up to 9.99; the cure is integer cents with the remainder allocated
 
 - id: ts-mid-052
   lang: typescript
@@ -4078,7 +4079,7 @@
   topic: refactoring
   kind: smell
   primary: [unsafe as assertions]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: payments-webhooks
   length: long
   questions: true
@@ -4114,7 +4115,7 @@
   topic: testing
   kind: smell
   primary: [Global or Mutable Shared Data]
-  refactorings: [Encapsulate Variable, Introduce Parameter Object]
+  refactorings: [Inject Dependency]
   domain: analytics-events
   length: medium
   questions: false
@@ -4129,7 +4130,7 @@
   domain: iot-telemetry
   length: short
   questions: true
-  brief: Reading smoother loops with for...in over an array, receiving string indexes, so its i + 1 lookup builds "01" and reads undefined
+  brief: Per-device smoother loops over a Map<string, number[]> with for...in, which visits no entries, so the function returns an empty result for every input
 
 - id: ts-mid-057
   lang: typescript
@@ -4195,11 +4196,11 @@
   level: mid
   topic: security
   kind: bug
-  primary: [prototype-pollution]
-  domain: analytics-events
+  primary: [missing-output-escaping]
+  domain: notifications
   length: medium
   questions: true
-  brief: setPath(event, path, value) walks any dotted path taken from the request, including "__proto__.isAdmin", writing onto the shared prototype
+  brief: Email template renderer interpolates the recipient's display name into its HTML string unescaped, so a name containing a tag lands in the markup verbatim
 
 - id: ts-mid-063
   lang: typescript
@@ -4222,7 +4223,7 @@
   domain: shipping
   length: long
   questions: false
-  brief: Order enricher awaits repository.getCustomer(id) inside a for loop, once per order, although the repository offers a batched getCustomers
+  brief: Order enricher awaits repository.getCustomer(id) inside a for loop, once per order, although the repository offers a batched getCustomers; observable by counting calls on a fake repository
 
 - id: ts-mid-065
   lang: typescript
@@ -4303,7 +4304,7 @@
   domain: rate-limiting
   length: medium
   questions: false
-  brief: Window pruning keeps timestamps with t >= now - windowMs, so a request made exactly one window ago still counts against the limit
+  brief: Window pruning keeps timestamps with t >= now - windowMs, although the documented contract says a request stops counting once it is windowMs old
 
 - id: ts-mid-072
   lang: typescript
@@ -4392,7 +4393,7 @@
   length: short
   questions: false
   open_ended: false
-  brief: Async token bucket reads the stored count, awaits the store, then writes count minus one, so concurrent acquires all spend the same token
+  brief: Async token bucket reads the stored count, awaits the injected store, then writes count minus one, so concurrent acquires spend the same token; the test starts two acquires before resolving the store's promises
 
 - id: ts-senior-004
   lang: typescript
@@ -4455,7 +4456,7 @@
   length: medium
   questions: false
   open_ended: false
-  brief: Warehouse transfer applies debit and credit through two awaited store calls; when the credit rejects, the debit stays and stock vanishes
+  brief: Order allocation reserves stock in three warehouses with Promise.all; when one reservation rejects, the two that succeeded are never released
 
 - id: ts-senior-009
   lang: typescript
@@ -4476,7 +4477,7 @@
   topic: api-naming
   kind: smell
   primary: [any leaking across boundaries]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: analytics-events
   length: medium
   questions: true
@@ -4543,7 +4544,7 @@
   length: long
   questions: false
   open_ended: false
-  brief: Telemetry batcher starts flush() from a timer without awaiting or catching it, so a rejected upload goes unhandled and the batch is lost
+  brief: Telemetry batcher starts flush() from an injected scheduler without awaiting or catching it, so a rejected upload is dropped; the test's scheduler handles the returned promise and asserts the batch is gone with no error callback
 
 - id: ts-senior-016
   lang: typescript
@@ -4605,7 +4606,7 @@
   length: short
   questions: false
   open_ended: false
-  brief: Geohash neighbour memoizer stores every computed cell in a Map with no eviction, so long-running routing workers grow until restarted
+  brief: Per-tenant geohash cache gives each tenant a bounded LRU, but the outer Map of tenants never drops an entry, so short-lived tenants accumulate; observable by the outer size after many tenants
 
 - id: ts-senior-021
   lang: typescript
@@ -4644,7 +4645,7 @@
   length: short
   questions: true
   open_ended: false
-  brief: NotificationService whose methods forward one-to-one to ChannelRouter, which forwards again to the provider client
+  brief: NotificationService forwards to ChannelRouter for nine of its ten methods; the tenth adds real quiet-hours logic, so the question is which layer should own that rule before the rest is inlined
 
 - id: ts-senior-024
   lang: typescript
@@ -4695,7 +4696,7 @@
   length: short
   questions: true
   open_ended: false
-  brief: Session stitcher spreads the accumulator into a new array inside reduce, copying all earlier events at every step and going quadratic on long sessions
+  brief: Session stitcher re-sorts the whole event buffer with the caller's comparator after every appended event; observable by counting comparator calls on a long session, fixed by sorting once
 
 - id: ts-senior-028
   lang: typescript
@@ -4717,10 +4718,10 @@
   kind: bug
   primary: [race-condition]
   domain: caching
-  length: medium
+  length: long
   questions: false
   open_ended: false
-  brief: Stampede guard records the in-flight promise only after awaiting the loader's setup step, so concurrent callers in that gap each start a load
+  brief: Cache module with loader registry, TTL bookkeeping and a stampede guard that records the in-flight promise only after awaiting the loader's setup step; with controlled promises, concurrent callers in that gap each start a load
 
 - id: ts-senior-030
   lang: typescript
@@ -4745,7 +4746,7 @@
   length: medium
   questions: true
   open_ended: false
-  brief: Import reader opens a handle and returns early on a validation error without closing it, leaking one handle for every rejected file
+  brief: Import reader obtains a handle from an injected open() and returns early on a validation error without calling close(), leaking one handle per rejected file; the test counts closes
 
 - id: ts-senior-032
   lang: typescript
@@ -4757,7 +4758,7 @@
   length: long
   questions: false
   open_ended: false
-  brief: Message sync applies server patches as their promises resolve instead of by sequence number, so a late older patch overwrites a newer edit
+  brief: Message sync applies server patches as their promises resolve instead of by sequence number, so a late older patch overwrites a newer edit; the test resolves controlled promises out of order
 
 - id: ts-senior-033
   lang: typescript
@@ -4766,7 +4767,7 @@
   kind: clean
   primary: [pure-core-with-thin-shell]
   domain: billing-invoices
-  length: long
+  length: medium
   questions: true
   trap: false
   open_ended: false
@@ -4783,7 +4784,7 @@
   length: short
   questions: true
   open_ended: false
-  brief: limiter.check(key) answers whether a request may pass and consumes a token as it does, so the gateway's dry-run mode burns real quota
+  brief: bucket.remaining is a getter that refills from the clock and persists the new level before returning, so logging or comparing it twice changes limiter state; split into an explicit refill() and a pure read
 
 - id: ts-senior-035
   lang: typescript
@@ -4803,7 +4804,7 @@
   topic: api-naming
   kind: smell
   primary: [unsafe as assertions]
-  refactorings: [Extract Function]
+  refactorings: [Parse at Boundary]
   domain: analytics-events
   length: medium
   questions: false
@@ -4858,7 +4859,7 @@
   length: short
   questions: true
   open_ended: false
-  brief: Query scorer compiles the same RegExp from the search terms for each of ten thousand documents instead of once per query
+  brief: Query scorer calls the injected compileMatcher(terms) once per document, ten thousand times per query, instead of once per query; observable by call count
 
 - id: ts-senior-041
   lang: typescript
@@ -4871,7 +4872,7 @@
   length: medium
   questions: true
   open_ended: true
-  brief: Notification templates pass through a generic Pipeline<TIn, TOut, TCtx> with middleware and plugin slots, though the only stage in use interpolates a string
+  brief: Template renderer accepts a locale chain, a versioned template id and an async loader interface, though every caller passes 'en', version 1 and the in-memory loader; the write-up weighs deleting against keeping the one seam tests use
 
 - id: ts-senior-042
   lang: typescript
@@ -4896,7 +4897,7 @@
   questions: true
   trap: true
   open_ended: false
-  brief: Money class allows construction only through static factories; looks like needless ceremony, but that is the one place integer minor units get enforced
+  brief: Percentage class allows construction only through static factories; looks like needless ceremony, but that is the one place the 0 to 100 range is enforced
 
 - id: ts-senior-044
   lang: typescript
@@ -4908,7 +4909,7 @@
   length: medium
   questions: true
   open_ended: false
-  brief: Exported fixture derives "next Monday" from the real current date, so the recurrence cases it feeds fail when the suite runs late on a Sunday
+  brief: Exported fixture computes "next Monday" as today plus (8 - day) % 7 days, which is today when the suite runs on a Monday, while the recurrence cases assume a strictly future date
 
 - id: ts-senior-045
   lang: typescript
@@ -4947,7 +4948,7 @@
   length: long
   questions: false
   open_ended: false
-  brief: calendarEngine.ts exports forty functions spanning recurrence expansion, timezone conversion, conflict detection, ICS serialisation and reminders
+  brief: calendarEngine.ts exports about fifteen functions spanning recurrence expansion, timezone conversion, conflict detection, ICS serialisation and reminders
 
 - id: ts-senior-048
   lang: typescript
@@ -5037,7 +5038,7 @@
   kind: clean
   primary: [controlled-value-onchange-contract]
   domain: scheduling-calendars
-  length: long
+  length: medium
   questions: false
   trap: false
   legacy_class: false
@@ -5050,10 +5051,10 @@
   kind: bug
   primary: [missing-await]
   domain: user-settings
-  length: medium
+  length: long
   questions: true
   legacy_class: false
-  brief: Save handler calls the async validate() without await and tests the returned promise for truthiness, so invalid settings are always saved
+  brief: Settings form with several sections; its save handler does const ok = validate(values); if (!ok) return; without await, so the early return never fires and invalid settings are always saved
 
 - id: react-junior-006
   lang: react
@@ -5212,12 +5213,12 @@
   topic: refactoring
   kind: smell
   primary: [list keys from index]
-  refactorings: [Extract Function]
+  refactorings: [Replace Index Key with Stable Key]
   domain: chat
   length: short
   questions: false
   legacy_class: false
-  brief: Append-only message list renders rows with key={index} and per-row draft state; fine today, fragile once rows can be removed or reordered
+  brief: Append-only list of bare message strings renders rows with key={index} and per-row draft state; fine today, fragile once rows can be removed, until each message is given an id at append
 
 - id: react-junior-019
   lang: react
@@ -5230,7 +5231,7 @@
   questions: true
   trap: true
   legacy_class: false
-  brief: Live gauge subscribes once with empty deps and reads its threshold from a ref; looks like a stale closure, but the ref is refreshed each render
+  brief: Live gauge subscribes once with empty deps and reads its threshold from a ref that a dependency-free effect refreshes; looks like a stale closure, but the ref always holds the latest value
 
 - id: react-junior-020
   lang: react
@@ -5293,7 +5294,7 @@
   length: medium
   questions: false
   legacy_class: false
-  brief: Location hook returns null both while loading and after permission is denied, so the map component shows its spinner forever
+  brief: Location hook takes its geolocation source as an argument and returns null both while loading and after permission is denied, so the map component shows its spinner forever
 
 - id: react-junior-025
   lang: react
@@ -5315,7 +5316,7 @@
   kind: clean
   primary: [derive-during-render]
   domain: reporting
-  length: long
+  length: medium
   questions: true
   trap: false
   legacy_class: false
@@ -5343,7 +5344,7 @@
   length: short
   questions: false
   legacy_class: false
-  brief: Delete button is written onClick={removeJob(job.id)}, which calls the function during render, so every job disappears as soon as the list appears
+  brief: Job list keeps the selected job objects in state and checks selected.includes(job); after the next poll returns fresh objects every checkbox clears, although the same ids are selected
 
 - id: react-junior-029
   lang: react
@@ -5381,7 +5382,7 @@
   length: medium
   questions: false
   legacy_class: false
-  brief: Device panel's effect calls an async load function with no catch, so a failed request leaves the spinner up forever and an unhandled rejection in the log
+  brief: Device panel's effect calls an async load function with no catch, so a failed request leaves the spinner up forever; the test asserts that no error message ever replaces it
 
 - id: react-junior-032
   lang: react
@@ -5393,7 +5394,7 @@
   length: medium
   questions: false
   legacy_class: false
-  brief: Article list computes its page count with Math.round(total / pageSize), so 91 articles get nine pages and the last article is unreachable
+  brief: Publishing progress bar computes Math.floor(done / total) * 100, so it reads 0% until the very last article has been published
 
 - id: react-junior-033
   lang: react
@@ -5406,7 +5407,7 @@
   length: long
   questions: false
   legacy_class: true
-  brief: Legacy class SessionTimer keeps this.timerId between componentDidMount and componentWillUnmount beside constructor binding boilerplate; the exercise extracts a useInterval hook
+  brief: Legacy class SessionTimer with a warning countdown, extend-session and logout paths sets this.timerId, this.warningId and this.lastActivity in only some lifecycle paths; the exercise extracts hooks
 
 - id: react-junior-034
   lang: react
@@ -5418,7 +5419,7 @@
   length: medium
   questions: true
   legacy_class: false
-  brief: Order summary adds item prices as floats and prints the sum directly, showing a total of 0.30000000000000004
+  brief: Order summary adds item prices as floats and prints the sum directly, showing 3.3000000000000003 for items priced 1.10 and 2.20
 
 - id: react-junior-035
   lang: react
@@ -5427,10 +5428,10 @@
   kind: bug
   primary: [catching-too-broadly]
   domain: notifications
-  length: medium
+  length: long
   questions: true
   legacy_class: false
-  brief: Alert signup form's catch block shows "Invalid email address" for every error, a network failure included
+  brief: Alert signup form with channel choices and frequency options has one catch block that shows "Invalid email address" for every error, a network failure included
 
 - id: react-junior-036
   lang: react
@@ -5476,12 +5477,12 @@
   topic: refactoring
   kind: smell
   primary: [Deep Nesting]
-  refactorings: [Decompose Conditional, Replace Nested Conditional with Guard Clauses]
+  refactorings: [Replace Nested Conditional with Guard Clauses]
   domain: cms-content
   length: medium
   questions: true
   legacy_class: false
-  brief: Article page returns its JSX from if/else blocks nested four levels by loading, error, draft and permission state
+  brief: Publish click handler nests its checks for unsaved changes, validation, permission, schedule date and confirmation five levels deep before calling the API
 
 - id: react-junior-040
   lang: react
@@ -5515,12 +5516,12 @@
   topic: refactoring
   kind: smell
   primary: [list keys from index]
-  refactorings: [Extract Function]
+  refactorings: [Replace Index Key with Stable Key]
   domain: notifications
   length: medium
   questions: true
   legacy_class: false
-  brief: Notification list uses key={i} for read-only rows from a fetched array; harmless now, wrong on the day someone adds a dismiss button
+  brief: Notification list renders an API array of plain message strings with key={i}; harmless now, wrong on the day someone adds a dismiss button, unless ids are assigned on load
 
 - id: react-junior-043
   lang: react
@@ -5529,7 +5530,7 @@
   kind: clean
   primary: [native-like-checked-contract]
   domain: user-settings
-  length: medium
+  length: short
   questions: true
   trap: false
   legacy_class: false
@@ -5607,10 +5608,10 @@
   kind: bug
   primary: [off-by-one]
   domain: reporting
-  length: short
+  length: medium
   questions: true
   legacy_class: false
-  brief: "\"Showing 1-10 of 95\" footer computes the range end as page * size + 1, overshooting by one and passing the total on the last page"
+  brief: "\"Last 7 days\" report panel takes data.slice(data.length - 6), showing six days under a seven-day heading"
 
 - id: react-junior-050
   lang: react
@@ -5685,7 +5686,7 @@
   length: long
   questions: true
   legacy_class: false
-  brief: Test helper renders the greeting header and expects "Good morning", which holds only when the suite happens to run before noon
+  brief: Test-utilities module for the chat header with a render helper, fixture builders and several expectations, one of which expects "Good morning" and holds only when the suite runs before noon
 
 - id: react-junior-056
   lang: react
@@ -5731,13 +5732,13 @@
   level: junior
   topic: refactoring
   kind: smell
-  primary: [Dead Code, Comments as Deodorant]
-  refactorings: [Inline Function]
+  primary: [Dead Code]
+  refactorings: [Remove Dead Code]
   domain: payments-webhooks
   length: medium
   questions: true
   legacy_class: false
-  brief: Checkout summary keeps commented-out JSX for an old coupon box, a prop no parent passes and a handler attached to nothing
+  brief: Checkout summary keeps commented-out JSX for an old coupon box, a prop it destructures and never reads and a handler that is defined but attached to nothing
 
 - id: react-junior-060
   lang: react
@@ -5762,7 +5763,7 @@
   length: short
   questions: true
   legacy_class: false
-  brief: Temperature tile picks its colours with bare 18, 24 and 30, and repeats toFixed(1) and a hard-coded unit string in four places
+  brief: Sensor polling hook with bare 5000, 3, 1.5 and 86400000 standing for the interval, retry count, backoff factor and stale cut-off
 
 - id: react-junior-062
   lang: react
@@ -5799,7 +5800,7 @@
   length: short
   questions: false
   legacy_class: false
-  brief: Notification click handler navigates to the link field of the notification payload verbatim, so a crafted notification sends the user to any external site
+  brief: Notification click handler passes the link field of the notification payload verbatim to its injected navigate prop, so a crafted notification sends the user to any external site
 
 - id: react-junior-065
   lang: react
@@ -5812,7 +5813,7 @@
   length: short
   questions: true
   legacy_class: false
-  brief: Editor toolbar component named Comp2 has state called x and val, a setter named setTmp and a prop called stuff
+  brief: "Editor toolbar whose names mislead: handleSave only validates, isOpen is true while the toolbar is collapsed and onClose fires on every toggle"
 
 - id: react-junior-066
   lang: react
@@ -5894,12 +5895,12 @@
   level: junior
   topic: logic
   kind: bug
-  primary: [off-by-one]
+  primary: [timezone-date-math]
   domain: scheduling-calendars
   length: medium
   questions: false
   legacy_class: false
-  brief: Week view builds its day columns with a loop running while i <= 7, rendering an eighth column that repeats Monday
+  brief: Week view finds the week's Monday by subtracting getDay() - 1 days; on a Sunday getDay() is 0, so it steps forward and shows next week instead
 
 - id: react-junior-073
   lang: react
@@ -5932,13 +5933,13 @@
   level: junior
   topic: logic
   kind: clean
-  primary: [single-state-object-typed-handler]
+  primary: [page-count-ceil-and-clamped-page]
   domain: billing-invoices
   length: long
   questions: false
   trap: false
   legacy_class: false
-  brief: Invoice address form keeps one state object updated through a single typed change handler, with validation derived on each render
+  brief: Paged invoice table computes its page count with Math.ceil, clamps the current page when a filter shrinks the list and labels the last partial page's range correctly
 
 # ============================================================================================
 # react / mid  (react-mid-001 .. 075)
@@ -5980,7 +5981,7 @@
   length: medium
   questions: true
   legacy_class: false
-  brief: Chat provider builds a new context value object every render, so each typing-indicator tick re-renders every memoized message row
+  brief: Chat provider builds a new context value object every render, so each typing-indicator tick re-renders every memoized message row; observable through a render counter in the row
 
 - id: react-mid-004
   lang: react
@@ -6090,7 +6091,7 @@
   kind: clean
   primary: [immutable-reducer-with-action-union]
   domain: job-queues
-  length: long
+  length: medium
   questions: false
   trap: false
   legacy_class: false
@@ -6103,10 +6104,10 @@
   kind: bug
   primary: [missing-error-boundary]
   domain: iot-telemetry
-  length: medium
+  length: long
   questions: true
   legacy_class: false
-  brief: Device dashboard wraps all widgets in one shared error boundary, so a single widget throwing during render blanks every other widget
+  brief: Device dashboard with six widget types wraps them all in one shared error boundary, so a single widget throwing during render blanks every other widget
 
 - id: react-mid-014
   lang: react
@@ -6208,7 +6209,7 @@
   length: medium
   questions: true
   legacy_class: false
-  brief: Autocomplete effect fetches on each keystroke with no cancellation, so a slow earlier response overwrites the results for the latest query
+  brief: Autocomplete effect fetches on each keystroke with no cancellation, so a slow earlier response overwrites the results for the latest query; the test resolves controlled promises out of order
 
 - id: react-mid-022
   lang: react
@@ -6245,7 +6246,7 @@
   length: long
   questions: false
   legacy_class: false
-  brief: Refund dialog fires mutateAsync from a click handler without awaiting or catching it, so a failed refund leaves the dialog stuck on submitting
+  brief: Refund dialog fires mutateAsync from a click handler without awaiting or catching it; the test asserts that after a failed refund the dialog stays stuck on submitting with no error shown
 
 - id: react-mid-025
   lang: react
@@ -6304,13 +6305,13 @@
   level: mid
   topic: refactoring
   kind: smell
-  primary: [prop drilling]
-  refactorings: [Move Function]
+  primary: [Duplicated Code]
+  refactorings: [Extract Custom Hook]
   domain: auth-sessions
   length: long
   questions: false
   legacy_class: false
-  brief: currentUser and logout travel from App through Layout, Sidebar and Menu to the avatar button, every level retyping both props
+  brief: Login, signup and reset-password forms each carry the same pending, error and submit state plus a session-expiry redirect effect, copied with small drift
 
 - id: react-mid-030
   lang: react
@@ -6334,7 +6335,7 @@
   length: short
   questions: true
   legacy_class: false
-  brief: Admin menu items are hidden from non-editors, but the exported deleteArticle action behind them performs no role check of its own
+  brief: RequireRole guard redirects non-editors from an effect, so the protected editor page still renders once and fires its data request first; the write-up notes the server check is the real control
 
 - id: react-mid-032
   lang: react
@@ -6369,7 +6370,7 @@
   kind: clean
   primary: [server-field-errors-mapped-to-inputs]
   domain: auth-sessions
-  length: long
+  length: medium
   questions: true
   trap: false
   legacy_class: false
@@ -6382,10 +6383,10 @@
   kind: bug
   primary: [aliasing-shared-mutation]
   domain: inventory
-  length: medium
+  length: long
   questions: true
   legacy_class: false
-  brief: Bulk edit copies the rows with [...rows] and then edits the row objects in place, so Cancel cannot restore values the cache now shares
+  brief: Bulk edit table with selection, inline editors and a Cancel button copies the rows with [...rows] and then edits the row objects in place, so Cancel cannot restore values the cache now shares
 
 - id: react-mid-036
   lang: react
@@ -6405,12 +6406,12 @@
   level: mid
   topic: errors
   kind: bug
-  primary: [swallowed-exception]
+  primary: [resource-leak]
   domain: notifications
   length: medium
   questions: true
   legacy_class: false
-  brief: Mark-all-read mutation's onError only logs, after the UI has already cleared the badge, which never comes back when the request fails
+  brief: Notification bell's effect subscribes to the push channel whenever the unread count changes and never unsubscribes, so each notification adds a listener and the badge double-counts; observable by listener count on a stub emitter
 
 - id: react-mid-038
   lang: react
@@ -6506,12 +6507,12 @@
   level: mid
   topic: performance
   kind: bug
-  primary: [missing-memoization]
+  primary: [premature-memoization]
   domain: reporting
   length: medium
   questions: true
   legacy_class: false
-  brief: Report table repeats a costly sort and group over five thousand rows on every hover highlight, because the work sits in the render body
+  brief: Report table memoizes its sorted rows with useMemo keyed on rows.length, so editing a cell without changing the row count keeps showing the stale order
 
 - id: react-mid-046
   lang: react
@@ -6581,13 +6582,13 @@
   level: mid
   topic: errors
   kind: clean
-  primary: [bounded-retry-keeps-stale-data]
+  primary: [per-widget-error-boundary-with-reset]
   domain: iot-telemetry
   length: long
   questions: false
   trap: false
   legacy_class: false
-  brief: Device list using react-query with a bounded retry, an error panel offering manual retry and the stale data kept on screen meanwhile
+  brief: Per-widget error boundary class with a fallback, a Try again button that resets it and a reset when the device id changes, wrapping each dashboard widget separately
 
 - id: react-mid-052
   lang: react
@@ -6608,7 +6609,7 @@
   topic: testing
   kind: smell
   primary: [Global or Mutable Shared Data]
-  refactorings: [Encapsulate Variable, Introduce Parameter Object]
+  refactorings: [Inject Dependency]
   domain: scheduling-calendars
   length: medium
   questions: false
@@ -6759,13 +6760,13 @@
   level: mid
   topic: performance
   kind: clean
-  primary: [inline-handlers-on-dom-elements]
+  primary: [react-18-batches-after-await]
   domain: job-queues
   length: short
   questions: true
   trap: true
   legacy_class: false
-  brief: Toolbar gives fresh inline arrow functions to plain button elements each render; looks like a re-render problem, but DOM elements have no memo to defeat
+  brief: Retry handler awaits the request and then calls setStatus and setAttempts back to back; looks like two renders per retry, but React 18 batches updates after an await too
 
 - id: react-mid-066
   lang: react
@@ -6777,7 +6778,7 @@
   length: medium
   questions: true
   legacy_class: false
-  brief: Booking form leaves its submit button enabled during the request, so a double click creates two bookings for the same slot
+  brief: Booking form leaves its submit button enabled during the request, so a double click creates two bookings; the test holds the injected createBooking on a controlled promise and counts its calls
 
 - id: react-mid-067
   lang: react
@@ -6802,7 +6803,7 @@
   length: medium
   questions: true
   legacy_class: false
-  brief: Typing in the search box re-renders the whole results grid, because the query state lives in the page component that also renders the grid
+  brief: Typing in the search box re-renders the whole results grid, because the query state lives in the page component that also renders the grid; observable through a render counter in the grid rows
 
 - id: react-mid-069
   lang: react
@@ -6852,7 +6853,7 @@
   length: medium
   questions: false
   legacy_class: false
-  brief: Infinite scroll asks for the next page with offset = messages.length + 1, skipping one message at every page boundary
+  brief: Message history loads older pages from a "Load older" button with offset = messages.length + 1, skipping one message at every page boundary
 
 - id: react-mid-073
   lang: react
@@ -6962,7 +6963,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Polling hook refetches the usage endpoint immediately after every failure from an effect, with no delay growth and no attempt cap
+  brief: Polling hook refetches the usage endpoint immediately after every failure from an effect, with no delay growth and no attempt cap; observable with fake timers and a call counter
 
 - id: react-senior-006
   lang: react
@@ -6985,7 +6986,7 @@
   kind: clean
   primary: [real-query-client-with-fake-api]
   domain: payments-webhooks
-  length: long
+  length: medium
   questions: true
   trap: false
   open_ended: false
@@ -7054,11 +7055,11 @@
   kind: bug
   primary: [missing-memoization]
   domain: analytics-events
-  length: medium
+  length: long
   questions: false
   open_ended: false
   legacy_class: false
-  brief: Analytics dashboard recomputes a heavy percentile aggregation over all events on every keystroke of an unrelated filter input
+  brief: Dashboard with filter bar and four charts wraps its percentile aggregation in useMemo but depends on an events array a selector rebuilds each render, so every keystroke recomputes; observable by counting calls to the injected aggregate
 
 - id: react-senior-013
   lang: react
@@ -7126,7 +7127,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Attachment preview hook caches object URLs in a module-level Map and never revokes or evicts them as the user pages through files
+  brief: Attachment preview hook caches object URLs, created through an injected factory, in a module-level Map and never revokes or evicts them as the user pages through files
 
 - id: react-senior-018
   lang: react
@@ -7153,7 +7154,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Route guard checks workspace permission once on mount but not when the id parameter changes, revealing another workspace's admin panel
+  brief: Route guard receives the workspace id as a prop and checks permission once on mount but not when the id changes, revealing another workspace's admin panel until the API refuses
 
 - id: react-senior-020
   lang: react
@@ -7162,11 +7163,11 @@
   kind: bug
   primary: [race-condition]
   domain: cms-content
-  length: medium
+  length: long
   questions: false
   open_ended: false
   legacy_class: false
-  brief: Autosave hook lets saves overlap; a slower older response resets the saved revision number, so the next edit is rejected as a conflict
+  brief: Article editor's autosave hook, with debounce, dirty tracking and status, lets saves overlap; a slower older response resets the saved revision number, so the next edit is rejected (controlled promises)
 
 - id: react-senior-021
   lang: react
@@ -7175,7 +7176,7 @@
   kind: clean
   primary: [reducer-driven-wizard]
   domain: file-import-export
-  length: long
+  length: medium
   questions: false
   trap: false
   open_ended: false
@@ -7208,7 +7209,7 @@
   questions: true
   open_ended: false
   legacy_class: true
-  brief: Legacy CalendarView class extends BaseView and overrides half its lifecycle hooks to no-ops while carrying drag, fetch and print logic
+  brief: Legacy CalendarView class extends BaseView and overrides half its lifecycle hooks to no-ops while carrying pointer-driven drag, fetch and print logic
 
 - id: react-senior-024
   lang: react
@@ -7222,7 +7223,7 @@
   trap: true
   open_ended: false
   legacy_class: false
-  brief: Message renderer uses dangerouslySetInnerHTML; looks like XSS, but its only input is the output of an allowlist sanitizer called on the same line
+  brief: Message renderer uses dangerouslySetInnerHTML; looks like XSS, but its only input is the output of the local sanitizeHtml wrapper, called on the same line at the single render site
 
 - id: react-senior-025
   lang: react
@@ -7290,7 +7291,7 @@
   questions: false
   open_ended: false
   legacy_class: false
-  brief: Usage dashboard subscribes every tile to the whole store object, so a single counter tick re-renders all forty tiles
+  brief: Usage dashboard subscribes every tile to the whole store object, so a single counter tick re-renders all forty tiles; observable through a render counter in the tiles
 
 - id: react-senior-030
   lang: react
@@ -7331,7 +7332,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: FormField accepts renderLabel, renderInput, renderError, adapters and a validation plugin chain, yet every usage passes the same three defaults
+  brief: createSettingsResource factory takes options for pagination strategy, cache policy, optimistic mode and a transform pipeline, and is instantiated once with every default
 
 - id: react-senior-033
   lang: react
@@ -7344,7 +7345,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Tree table calls items.find to locate each row's parent inside map during render, which goes quadratic on five thousand rows
+  brief: Tree table calls items.find to locate each row's parent inside map during render, going quadratic on five thousand rows; rows expose a counted accessor so the test can bound the lookups
 
 - id: react-senior-034
   lang: react
@@ -7358,7 +7359,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: DispatchBoard component of 260 lines combines drag-and-drop between queues, optimistic moves, websocket updates, keyboard navigation and permission checks
+  brief: DispatchBoard component of 260 lines combines pointer and keyboard moves between queues, optimistic updates, websocket messages and permission checks
 
 - id: react-senior-035
   lang: react
@@ -7381,11 +7382,11 @@
   kind: bug
   primary: [missing-error-boundary]
   domain: payments-webhooks
-  length: medium
+  length: long
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Payment page relies on its error boundary, but the failure is thrown inside a click handler's async callback, which boundaries never see
+  brief: Payment page with plan summary, card form and receipt view relies on its error boundary, but the failure is thrown inside a click handler's async callback, which boundaries never see
 
 - id: react-senior-037
   lang: react
@@ -7454,7 +7455,7 @@
   questions: false
   open_ended: false
   legacy_class: false
-  brief: Preview page reads returnTo from the query string and navigates to it after checking only that the site's domain appears somewhere in the value
+  brief: Preview page reads returnTo from the query string and passes it to its injected navigate after checking only that the site's domain appears somewhere in the value
 
 - id: react-senior-042
   lang: react
@@ -7482,7 +7483,7 @@
   trap: true
   open_ended: false
   legacy_class: false
-  brief: Virtual list renders only the rows between two computed indexes plus overscan; looks like rows go missing, but spacer heights keep the scroll position honest
+  brief: Virtual list with fixed rowHeight and viewportHeight props renders only the rows between two indexes computed from scrollTop plus overscan; looks like rows go missing, but spacer heights keep the scroll position honest
 
 - id: react-senior-044
   lang: react
@@ -7491,7 +7492,7 @@
   kind: clean
   primary: [render-count-probe]
   domain: analytics-events
-  length: long
+  length: medium
   questions: false
   trap: false
   open_ended: false
@@ -7576,7 +7577,7 @@
   questions: true
   open_ended: false
   legacy_class: false
-  brief: Token refresh hook lets two components refresh at once; the second request invalidates the token the first has just stored, logging the user out
+  brief: Token refresh hook lets two components refresh at once; the second call to the injected refresh invalidates the token the first has just stored, logging the user out (controlled promises)
 
 # ============================================================================================
 # node / junior  (node-junior-001 .. 075)
@@ -7589,10 +7590,10 @@
   kind: bug
   primary: [missing-await]
   domain: file-import-export
-  length: medium
+  length: long
   questions: true
   flavor: ts
-  brief: Import CLI calls the async insertRow inside forEach without awaiting, printing its summary and closing the database before rows land
+  brief: Import CLI with argument parsing, CSV reading and a summary report calls the async insertRow inside forEach without awaiting, printing its summary and closing the database before rows land
 
 - id: node-junior-002
   lang: node
@@ -7629,7 +7630,7 @@
   domain: job-queues
   length: short
   questions: false
-  flavor: js
+  flavor: ts
   brief: Queue helper exports handle(), process2() and run(d, o, cb2), names that hide enqueue, retry and drain behaviour
 
 - id: node-junior-005
@@ -7639,10 +7640,10 @@
   kind: clean
   primary: [thin-handler-one-service-call]
   domain: shipping
-  length: medium
+  length: short
   questions: false
   trap: false
-  flavor: ts
+  flavor: js
   brief: Fastify route for creating shipments that validates with a schema, makes one service call and returns explicit status codes
 
 - id: node-junior-006
@@ -7667,7 +7668,7 @@
   length: medium
   questions: false
   flavor: js
-  brief: Static asset route joins the uploads directory with req.params.name and serves the file, so ../ segments escape the directory
+  brief: Static asset route /assets/:name joins the uploads directory with req.params.name and serves the file, so an encoded ..%2F segment escapes the directory
 
 - id: node-junior-008
   lang: node
@@ -7688,7 +7689,7 @@
   topic: refactoring
   kind: smell
   primary: [sync fs calls in request paths]
-  refactorings: [Extract Function]
+  refactorings: [Split Phase]
   domain: cms-content
   length: short
   questions: false
@@ -7791,7 +7792,7 @@
   kind: bug
   primary: [lost-stack-trace]
   domain: caching
-  length: short
+  length: medium
   questions: true
   flavor: ts
   brief: "Cache client wrapper catches store errors and throws new Error('cache failed: ' + err), discarding the original cause and error code"
@@ -7816,7 +7817,7 @@
   kind: clean
   primary: [one-error-middleware-with-typed-errors]
   domain: chat
-  length: long
+  length: medium
   questions: false
   trap: false
   flavor: ts
@@ -7918,11 +7919,11 @@
   kind: smell
   primary: [Deep Nesting]
   refactorings: [Replace Nested Conditional with Guard Clauses]
-  domain: payments-webhooks
+  domain: shipping
   length: medium
   questions: true
   flavor: js
-  brief: Webhook route nests callbacks and ifs for the signature, JSON parse, event type, lookup and update six levels in, with an else for each
+  brief: Order cancel route nests its checks for login, ownership, order state, refund window and stock return six levels in, with an else for each
 
 - id: node-junior-028
   lang: node
@@ -7931,7 +7932,7 @@
   kind: clean
   primary: [fail-fast-startup-checks]
   domain: job-queues
-  length: long
+  length: medium
   questions: false
   trap: false
   flavor: ts
@@ -7946,7 +7947,7 @@
   domain: job-queues
   length: short
   questions: false
-  flavor: js
+  flavor: ts
   brief: Retry helper loops with for (let i = 1; i < maxAttempts; i++), so a job configured for three attempts is tried only twice
 
 - id: node-junior-030
@@ -7959,7 +7960,7 @@
   length: medium
   questions: false
   trap: false
-  flavor: ts
+  flavor: js
   brief: Slug utilities written as pure functions with const bindings, strict equality throughout and no reassignment of their parameters
 
 - id: node-junior-031
@@ -7986,7 +7987,7 @@
   length: long
   questions: false
   flavor: ts
-  brief: Register, login and reset routes each inline the same body parsing, email normalising and error-response block before their one distinct step
+  brief: Session cookies, password-reset links and email-verification links each re-implement the same random-bytes, hash, expiry-stamp and store sequence in their own service function
 
 - id: node-junior-033
   lang: node
@@ -8007,10 +8008,10 @@
   kind: bug
   primary: [sql-injection]
   domain: search
-  length: medium
+  length: long
   questions: true
   flavor: js
-  brief: Search route builds its query with a template literal around req.query.q and runs it against node:sqlite
+  brief: Audit-log search router with listing, export and detail routes builds its filter query with a template literal around req.query.actor and runs it against node:sqlite
 
 - id: node-junior-035
   lang: node
@@ -8085,7 +8086,7 @@
   length: short
   questions: false
   flavor: js
-  brief: Top-pages script orders view counts with the default sort(), ranking 9 above 80 and 700
+  brief: Top-pages script sorts with the comparator (a, b) => a.views < b.views, which returns a boolean instead of a number, so the ranking barely changes
 
 - id: node-junior-041
   lang: node
@@ -8131,7 +8132,7 @@
   topic: refactoring
   kind: smell
   primary: [sync fs calls in request paths]
-  refactorings: [Extract Function]
+  refactorings: [Encapsulate Variable]
   domain: user-settings
   length: short
   questions: true
@@ -8200,7 +8201,7 @@
   length: short
   questions: false
   flavor: js
-  brief: Cache script whose functions are named a, b2 and go, whose module-level object is called obj and whose timer variable is just t
+  brief: "Cache script abbreviates every name: getUsrCchEnt, updTtl and exp, which holds a duration in one function and an absolute timestamp in another"
 
 - id: node-junior-050
   lang: node
@@ -8224,7 +8225,7 @@
   length: medium
   questions: false
   trap: false
-  flavor: js
+  flavor: ts
   brief: Hit counter keyed by arbitrary strings uses a Map with has, get and set, sidestepping inherited keys such as "constructor"
 
 - id: node-junior-052
@@ -8245,7 +8246,7 @@
   topic: refactoring
   kind: smell
   primary: [callback and promise mixing]
-  refactorings: [Extract Function]
+  refactorings: [Replace Callback with Promise]
   domain: reporting
   length: medium
   questions: true
@@ -8258,24 +8259,24 @@
   topic: refactoring
   kind: smell
   primary: [Dead Code]
-  refactorings: [Inline Function]
+  refactorings: [Remove Dead Code]
   domain: chat
   length: long
   questions: false
   flavor: js
-  brief: Chat server file keeps an unused legacy route, a feature toggle hard-coded to false and the helper functions only that dead route called
+  brief: Chat server file keeps a legacy route that is never registered, a feature toggle hard-coded to false and the helper functions only that route called
 
 - id: node-junior-055
   lang: node
   level: junior
   topic: logic
   kind: bug
-  primary: [inverted-condition]
+  primary: [missing-return-after-response]
   domain: auth-sessions
   length: short
   questions: false
   flavor: ts
-  brief: Session middleware answers 401 when isExpired(session) is false and calls next() when it is true, admitting only expired sessions
+  brief: Session middleware answers 401 for a missing session but does not return, so next() still runs the protected handler and a second response is attempted
 
 - id: node-junior-056
   lang: node
@@ -8325,7 +8326,7 @@
   length: short
   questions: true
   flavor: js
-  brief: Flag module exports check(), check2() and isOn(u, f, d), where d turns out to be the value returned when the flag is unknown
+  brief: Flag module's getFlag() also inserts a default row when the flag is missing, and validateFlags() returns the filtered list, not a boolean
 
 - id: node-junior-060
   lang: node
@@ -8337,7 +8338,7 @@
   domain: inventory
   length: medium
   questions: false
-  flavor: js
+  flavor: ts
   brief: Stock report script nests three for loops with ifs inside to group items by warehouse and category and add up their quantities
 
 - id: node-junior-061
@@ -8401,7 +8402,7 @@
   length: medium
   questions: false
   trap: false
-  flavor: ts
+  flavor: js
   brief: Reminder date helpers that work entirely in UTC milliseconds, convert only at the edges and give every interval constant a name
 
 - id: node-junior-066
@@ -8421,12 +8422,12 @@
   level: junior
   topic: errors
   kind: bug
-  primary: [unhandled-promise-rejection]
-  domain: caching
+  primary: [resource-leak]
+  domain: user-settings
   length: medium
   questions: true
   flavor: ts
-  brief: Cache warm-up at startup calls an async function with neither await nor catch, so a failing fetch crashes the server seconds after boot
+  brief: Settings route adds a 'change' listener to the shared config emitter on every request and never removes it, so listeners pile up; observable through listenerCount after a few requests
 
 - id: node-junior-068
   lang: node
@@ -8434,7 +8435,7 @@
   topic: api-naming
   kind: smell
   primary: [stringly-typed state]
-  refactorings: [Replace Conditional with Lookup Table]
+  refactorings: [Replace Primitive with Object]
   domain: job-queues
   length: medium
   questions: false
@@ -8464,7 +8465,7 @@
   length: short
   questions: false
   flavor: js
-  brief: Reading loop declares let total inside the for body, so every pass starts from zero and the printed sum is only the last reading
+  brief: Reading loop re-declares let total = 0 inside the for body, shadowing the outer total, so the printed sum is always 0
 
 - id: node-junior-071
   lang: node
@@ -8527,7 +8528,7 @@
   length: short
   questions: true
   trap: false
-  flavor: ts
+  flavor: js
   brief: Date helper module with small named exports, JSDoc types on every function and neither a default export nor hidden state
 
 # ============================================================================================
@@ -8540,7 +8541,7 @@
   topic: refactoring
   kind: smell
   primary: [callback and promise mixing]
-  refactorings: [Extract Function]
+  refactorings: [Replace Callback with Promise]
   domain: file-import-export
   length: long
   questions: true
@@ -8557,7 +8558,7 @@
   length: short
   questions: true
   flavor: ts
-  brief: Login handler derives the password hash with pbkdf2Sync inside the request, so no timer or other request runs until it finishes
+  brief: Login handler derives the password hash with pbkdf2Sync inside the request; the test schedules a setImmediate before calling the handler and checks whether it ran before the response was sent
 
 - id: node-mid-003
   lang: node
@@ -8582,7 +8583,7 @@
   length: medium
   questions: false
   flavor: ts
-  brief: Chat persistence handler assigns sequence numbers as concurrent inserts resolve instead of in arrival order, scrambling the stored history
+  brief: Chat persistence handler assigns sequence numbers as concurrent inserts resolve instead of in arrival order, scrambling the stored history; the test resolves the insert promises out of order
 
 - id: node-mid-005
   lang: node
@@ -8602,7 +8603,7 @@
   topic: refactoring
   kind: smell
   primary: [swallowed errors in streams]
-  refactorings: [Extract Function]
+  refactorings: [Replace Pipe with Pipeline]
   domain: iot-telemetry
   length: medium
   questions: false
@@ -8615,7 +8616,7 @@
   topic: testing
   kind: smell
   primary: [config read everywhere]
-  refactorings: [Encapsulate Variable, Introduce Parameter Object]
+  refactorings: [Inject Dependency]
   domain: scheduling-calendars
   length: medium
   questions: true
@@ -8835,7 +8836,7 @@
   length: medium
   questions: false
   flavor: ts
-  brief: Webhook route answers 200 and then calls the async processEvent without a catch, so a failing handler becomes an unhandled rejection
+  brief: Webhook route answers 200 and then calls the injected async processEvent without a catch, so a failing event is never recorded; the test's processEvent returns a pre-handled rejection and checks the failure log
 
 - id: node-mid-025
   lang: node
@@ -8868,7 +8869,7 @@
   topic: refactoring
   kind: smell
   primary: [Deep Nesting, callback and promise mixing]
-  refactorings: [Replace Nested Conditional with Guard Clauses, Extract Function]
+  refactorings: [Replace Nested Conditional with Guard Clauses, Replace Callback with Promise]
   domain: cms-content
   length: medium
   questions: true
@@ -8885,7 +8886,7 @@
   length: medium
   questions: false
   flavor: ts
-  brief: Conversation endpoint loops over the message rows and awaits a user lookup for each author, issuing one query per message
+  brief: Conversation endpoint loops over the message rows and awaits a user lookup for each author, issuing one query per message; observable through a query counter on the fake db
 
 - id: node-mid-029
   lang: node
@@ -8935,7 +8936,7 @@
   length: short
   questions: true
   flavor: ts
-  brief: Scheduler exports process(), handle() and doWork(x, y), and its REST paths /api/run2 and /api/data give no better hint
+  brief: Scheduler's REST API mixes verbs into its paths, with GET /api/getJobs, GET /api/job/delete/:id and POST /api/jobs2, and its handlers are named after those paths
 
 - id: node-mid-033
   lang: node
@@ -8973,7 +8974,7 @@
   length: medium
   questions: false
   flavor: js
-  brief: Cache refresh retries a failing origin in a while (true) loop with no delay, pinning a CPU core until the origin recovers
+  brief: Cache refresh retries a failing origin in a loop without calling its injected sleep, spinning until the origin recovers; observable by the attempt count before the first sleep
 
 - id: node-mid-036
   lang: node
@@ -8986,7 +8987,7 @@
   length: short
   questions: false
   flavor: js
-  brief: exportData(rows, true, false), where the flags mean gzip and include-headers and are repeated in the stream helper it calls
+  brief: exportData(rows, asStream) returns a string when the flag is false and a Readable when it is true, so every caller branches on what it got back
 
 - id: node-mid-037
   lang: node
@@ -8998,7 +8999,7 @@
   length: medium
   questions: true
   flavor: js
-  brief: Worker loop calls processJob(job) without await inside for...of, so every job starts at once and the concurrency limit of one means nothing
+  brief: Worker loop calls processJob(job) without await inside for...of, so every job starts at once despite a concurrency limit of one; observable by the peak number of concurrent handlers on a counting fake
 
 - id: node-mid-038
   lang: node
@@ -9030,13 +9031,13 @@
   level: mid
   topic: logic
   kind: clean
-  primary: [clear-timeout-in-finally]
+  primary: [clamp-before-asin-for-antipodal-points]
   domain: geolocation
   length: short
   questions: true
   trap: true
   flavor: ts
-  brief: Fetch wrapper clears its abort timer in finally even after success; looks redundant, but a live timer would keep the process open and abort nothing useful
+  brief: Haversine helper clamps its intermediate value with Math.min(1, a) before the square root and asin; looks like it hides a bug, but rounding can push a past 1 for antipodal points and yield NaN
 
 - id: node-mid-041
   lang: node
@@ -9113,7 +9114,7 @@
   length: long
   questions: false
   flavor: ts
-  brief: Two concurrent PATCH requests read the same quantity, each subtract their amount and write back, so one of the decrements is lost
+  brief: Two concurrent PATCH requests read the same quantity, each subtract their amount and write back, so one decrement is lost; the test holds the injected store's reads on controlled promises
 
 - id: node-mid-047
   lang: node
@@ -9139,7 +9140,7 @@
   questions: true
   trap: false
   flavor: ts
-  brief: Authentication, rate limiting and validation as three small middleware functions composed per route, each doing one job and typing what it adds to the request
+  brief: Authentication, rate limiting and validation as three small middleware functions composed per route, each doing one job and putting validated values on res.locals, never back onto req.query
 
 - id: node-mid-049
   lang: node
@@ -9198,7 +9199,7 @@
   topic: testing
   kind: smell
   primary: [Global or Mutable Shared Data]
-  refactorings: [Encapsulate Variable, Introduce Parameter Object]
+  refactorings: [Inject Dependency]
   domain: caching
   length: medium
   questions: true
@@ -9236,7 +9237,7 @@
   topic: refactoring
   kind: smell
   primary: [callback and promise mixing]
-  refactorings: [Extract Function]
+  refactorings: [Replace Callback with Promise]
   domain: job-queues
   length: long
   questions: false
@@ -9253,7 +9254,7 @@
   length: long
   questions: true
   flavor: ts
-  brief: Two quick PUT /settings requests are handled concurrently and the slower, earlier write lands last, bringing the old theme back
+  brief: Two quick PUT /settings requests are handled concurrently and the slower, earlier write lands last, bringing the old theme back; the test resolves the store's promises out of order
 
 - id: node-mid-058
   lang: node
@@ -9265,7 +9266,7 @@
   length: medium
   questions: true
   flavor: js
-  brief: Log export reads the full file with readFile, splits it on newlines and filters, though the route only ever returns the first hundred matches
+  brief: Log export opens the file through an injected openLog(), reads it whole, splits on newlines and filters, though the route returns only the first hundred matches; the test counts bytes consumed after the hundredth
 
 - id: node-mid-059
   lang: node
@@ -9288,7 +9289,7 @@
   primary: [one-problem-details-error-shape]
   domain: payments-webhooks
   length: short
-  questions: true
+  questions: false
   trap: false
   flavor: ts
   brief: Payment API returns every error as one problem-details shape with type, title, status and a stable machine-readable code
@@ -9303,7 +9304,7 @@
   length: long
   questions: true
   flavor: ts
-  brief: Device log export opens a write stream and returns early on a validation error without closing it, leaking a file descriptor per bad request
+  brief: Device log export gets its write stream from an injected factory and returns early on a validation error without closing it; the test asserts the stream was destroyed
 
 - id: node-mid-062
   lang: node
@@ -9348,12 +9349,12 @@
   topic: refactoring
   kind: smell
   primary: [swallowed errors in streams]
-  refactorings: [Extract Function]
+  refactorings: [Replace Pipe with Pipeline, Narrow Exception]
   domain: file-import-export
   length: medium
   questions: true
   flavor: ts
-  brief: Upload endpoint pipes the request through gzip into a file with .pipe(), handling 'finish' but no 'error' event on any of the three streams
+  brief: CSV import chains .pipe() into a Transform that catches a row parse failure and calls callback() with nothing, so bad rows vanish and the pipeline reports success
 
 - id: node-mid-066
   lang: node
@@ -9399,13 +9400,13 @@
   level: mid
   topic: refactoring
   kind: clean
-  primary: [for-await-fixed-size-batches]
+  primary: [hand-wired-pipe-with-error-handlers]
   domain: iot-telemetry
   length: medium
-  questions: false
-  trap: false
+  questions: true
+  trap: true
   flavor: js
-  brief: Telemetry batcher consumes an async iterator, groups readings into fixed-size batches with for await and flushes the remainder at the end
+  brief: Telemetry archiver joins two streams with .pipe(); looks like the unhandled-error smell, but each stream has an 'error' handler that destroys the other and reports the failure once
 
 - id: node-mid-070
   lang: node
@@ -9417,7 +9418,7 @@
   length: short
   questions: false
   flavor: js
-  brief: Refund route turns the dollar amount into cents with amount * 100 and no rounding, sending 2998.9999999999995 to the gateway for 29.99
+  brief: Refund route adds up partial refunds as floats and compares the sum with the charge using <=, so a third 0.10 refund against a 0.30 charge is rejected as exceeding it
 
 - id: node-mid-071
   lang: node
@@ -9538,7 +9539,7 @@
   questions: true
   flavor: ts
   open_ended: false
-  brief: Profile update deletes the cache key before the database write commits, letting a concurrent read repopulate the old value indefinitely
+  brief: Profile update deletes the cache key before the database write commits, letting a concurrent read repopulate the old value; the test interleaves the two through controlled promises
 
 - id: node-senior-005
   lang: node
@@ -9561,11 +9562,11 @@
   kind: bug
   primary: [resource-leak]
   domain: reporting
-  length: medium
+  length: long
   questions: false
   flavor: js
   open_ended: false
-  brief: Report handler acquires a pool client and releases it only on the success path, so each failed query leaks a connection until the pool is empty
+  brief: Report handler module with query builders and CSV formatting acquires a pool client and releases it only on the success path, so each failed query leaks a connection; the fake pool counts releases
 
 - id: node-senior-007
   lang: node
@@ -9603,9 +9604,9 @@
   domain: job-queues
   length: short
   questions: true
-  flavor: js
+  flavor: ts
   open_ended: false
-  brief: Lock helper releases by deleting the key without checking ownership, so a job that overran its TTL frees a lock another worker now holds
+  brief: Lock helper releases by deleting the key without checking ownership, so a job that overran its TTL frees a lock another worker now holds; shown with an injected clock and in-memory store
 
 - id: node-senior-010
   lang: node
@@ -9614,10 +9615,10 @@
   kind: clean
   primary: [bounded-worker-pool-over-async-iterator]
   domain: geolocation
-  length: medium
+  length: short
   questions: true
   trap: false
-  flavor: ts
+  flavor: js
   open_ended: false
   brief: Bulk geocoder runs a bounded worker pool over an async iterator with fixed concurrency, results in input order and cancellation on first error
 
@@ -9646,7 +9647,7 @@
   questions: false
   flavor: ts
   open_ended: false
-  brief: Notification worker acknowledges a job only after sending; a crash between send and ack redelivers it and the user gets the message twice
+  brief: Notification worker sends without a dedupe key; a crash between send and ack redelivers the job and the user gets the message twice
 
 - id: node-senior-013
   lang: node
@@ -9669,11 +9670,11 @@
   kind: bug
   primary: [n-plus-one-query]
   domain: reporting
-  length: short
+  length: medium
   questions: false
   flavor: js
   open_ended: false
-  brief: Dashboard endpoint loads teams and then awaits one members query and one usage query per team inside a loop
+  brief: Dashboard endpoint maps teams through an innocent-looking serializeTeam(team) inside Promise.all, and that helper runs a members query and a usage query per team; observable through a query counter
 
 - id: node-senior-015
   lang: node
@@ -9696,12 +9697,12 @@
   kind: clean
   primary: [inject-with-fake-clock-and-seeded-db]
   domain: scheduling-calendars
-  length: long
+  length: medium
   questions: false
   trap: false
   flavor: ts
   open_ended: false
-  brief: Booking handler tests using fastify.inject with a fake clock and seeded in-memory SQLite, covering 4xx paths and an idempotent replay
+  brief: Booking handler tests using fastify.inject with a fake clock and seeded in-memory SQLite, covering 4xx paths and a booking that straddles the clock's day boundary
 
 - id: node-senior-017
   lang: node
@@ -9778,7 +9779,7 @@
   topic: api-naming
   kind: smell
   primary: [Refused Bequest]
-  refactorings: [Move Function]
+  refactorings: [Move Function, Replace Conditional with Polymorphism]
   domain: notifications
   length: medium
   questions: false
@@ -9811,7 +9812,7 @@
   questions: true
   flavor: js
   open_ended: false
-  brief: Download endpoint loads the entire export with readFile and sends the buffer, so a few concurrent large downloads exhaust memory
+  brief: Download endpoint loads the entire export through its injected reader's readFile and sends the buffer instead of a stream; the test asserts the response was given a stream
 
 - id: node-senior-025
   lang: node
@@ -9819,13 +9820,13 @@
   topic: refactoring
   kind: smell
   primary: [Speculative Generality, Dead Code]
-  refactorings: [Inline Function]
+  refactorings: [Inline Function, Remove Dead Code]
   domain: rate-limiting
   length: medium
   questions: true
   flavor: ts
   open_ended: true
-  brief: Rate limiter with a pluggable algorithm registry, lifecycle hooks and an adapter base class, though only fixed-window with a memory store is wired
+  brief: Rate limiter with a pluggable algorithm registry, lifecycle hooks no code in the file invokes and an adapter base class, though only fixed-window with a memory store is ever registered
 
 - id: node-senior-026
   lang: node
@@ -9852,7 +9853,7 @@
   questions: true
   flavor: ts
   open_ended: false
-  brief: Export endpoint serialises a 50 MB result with one JSON.stringify call, so no other request is served until it returns
+  brief: Export endpoint serialises a 50 MB result with one JSON.stringify call; the test schedules a setImmediate first and checks whether it ran before the response started
 
 - id: node-senior-028
   lang: node
@@ -9866,7 +9867,7 @@
   questions: false
   flavor: ts
   open_ended: false
-  brief: Internal chat API passes ids, cursors and timestamps as plain strings, and roomId and userId are swapped at two call sites that still type-check
+  brief: Internal chat API passes ids, cursors and timestamps as plain strings, so a call that swapped roomId and userId would still type-check
 
 - id: node-senior-029
   lang: node
@@ -9907,7 +9908,7 @@
   questions: false
   flavor: js
   open_ended: false
-  brief: Stream consumer attaches an async 'data' listener; a rejection inside it goes unhandled while the stream keeps flowing past the failed chunk
+  brief: Stream consumer attaches an async 'data' listener; when it rejects, the stream keeps flowing past the failed chunk, and the test asserts the consumer's returned promise never reports the failure
 
 - id: node-senior-032
   lang: node
@@ -9948,7 +9949,7 @@
   questions: false
   flavor: ts
   open_ended: false
-  brief: Rate counter reads the count, compares it and increments through separate awaited store calls, so a burst of concurrent requests all pass the check
+  brief: Rate counter reads the count, compares it and increments through separate awaited store calls, so a burst of concurrent requests all pass; the test holds the injected store's calls on controlled promises
 
 - id: node-senior-035
   lang: node
@@ -9988,7 +9989,7 @@
   questions: false
   flavor: js
   open_ended: false
-  brief: Event consumer handles a partition's messages with Promise.all and commits the highest offset, so an earlier message that failed is skipped for good
+  brief: Each message's handler commits its own offset when it finishes, so a later success commits past an earlier message that failed; the test resolves the handlers' controlled promises out of order
 
 - id: node-senior-038
   lang: node
@@ -10016,7 +10017,7 @@
   questions: true
   flavor: js
   open_ended: true
-  brief: Notification service ships a transport plugin loader, a template DSL and tenant-level override layers that its single email transport never exercises
+  brief: sendNotification threads priority, locale-chain, batching-window and dedupe-strategy options through four layers, though every caller passes an empty object
 
 - id: node-senior-040
   lang: node
@@ -10029,7 +10030,7 @@
   questions: false
   flavor: js
   open_ended: false
-  brief: Job runner picks its handler with handlers[job.type](job.payload) on a plain object, so a type of "constructor" reaches inherited functions
+  brief: Job runner revives jobs parsed from queue JSON with handlers[job.type](job.payload) on a plain object, so a type of "constructor" reaches inherited functions
 
 - id: node-senior-041
   lang: node
@@ -10122,9 +10123,9 @@
   domain: geolocation
   length: short
   questions: false
-  flavor: js
+  flavor: ts
   open_ended: false
-  brief: Geocode proxy memoizes responses in a module-level Map keyed by the full query string, with neither a size limit nor an expiry
+  brief: Geocode proxy memoizes responses in a module-level Map keyed by the full query string, with neither a size limit nor an expiry; observable by the Map's size after many distinct queries
 
 - id: node-senior-048
   lang: node
@@ -10136,9 +10137,9 @@
   length: medium
   questions: false
   trap: false
-  flavor: ts
+  flavor: js
   open_ended: false
-  brief: Outgoing webhook module with signed payloads, a delivery id header, bounded retries with backoff and a typed delivery log
+  brief: Outgoing webhook module with signed payloads, a delivery id header, bounded retries with backoff and a documented delivery log
 
 - id: node-senior-049
   lang: node
@@ -10166,4 +10167,4 @@
   trap: false
   flavor: ts
   open_ended: false
-  brief: Webhook registration checks the target URL's protocol and resolved host against an allowlist before the service makes any request to it
+  brief: Webhook registration parses the target with new URL(), requires https and an exact hostname match against an allowlist, and performs no DNS lookup, before the service makes any request to it

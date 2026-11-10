@@ -1,10 +1,10 @@
 // The write-up tab: article typography, with the Improved / Diff / Original toggle mounted where the
 // compiled HTML carries its marker.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { TAB_SIZE } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
 import type { DiffLine, Lang, Snippet } from '../types';
-import { indentOfHtml, useWrap } from './CodeView';
+import { LineContent, useWrap } from './CodeView';
 import { Html, Segmented } from './ui';
 
 const MARKER = /<div[^>]*\bdata-crg-improved\b[^>]*>\s*<\/div>/i;
@@ -16,12 +16,12 @@ function PlainCode({ lines, label, lang }: { lines: string[]; label: string; lan
   const prefs = usePrefs();
   const wrap = useWrap();
   return (
-    <div className={`code-scroll code-embedded tok${wrap ? ' is-wrap' : ''}`} style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize: TAB_SIZE[lang] }} role="region" aria-label={label} tabIndex={0}>
+    <div className={`code-scroll code-embedded${wrap ? ' is-wrap' : ''}`} style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize: TAB_SIZE[lang] }} role="region" aria-label={label} tabIndex={0}>
       <div className="code-body">
         {lines.map((html, i) => (
           <div key={i} className="cl">
             <span className="ln">{i + 1}</span>
-            <span className="lc" style={{ ['--ind' as string]: indentOfHtml(html, TAB_SIZE[lang]) }} dangerouslySetInnerHTML={{ __html: html }} />
+            <LineContent html={html} />
           </div>
         ))}
       </div>
@@ -31,9 +31,23 @@ function PlainCode({ lines, label, lang }: { lines: string[]; label: string; lan
 
 const SIGN_LABEL: Record<DiffLine['t'], string> = { ' ': '', '+': 'Added: ', '-': 'Removed: ' };
 
+export interface NumberedDiffLine extends DiffLine {
+  /** Line number in the original, absent on added rows. */
+  oldNo?: number;
+  /** Line number in the improved version, absent on removed rows. */
+  newNo?: number;
+}
+
+export function numberDiff(diff: DiffLine[]): NumberedDiffLine[] {
+  let o = 0;
+  let n = 0;
+  return diff.map((d) => (d.t === '+' ? { ...d, newNo: ++n } : d.t === '-' ? { ...d, oldNo: ++o } : { ...d, oldNo: ++o, newNo: ++n }));
+}
+
 function DiffCode({ diff, lang }: { diff: DiffLine[]; lang: Lang }) {
   const prefs = usePrefs();
   const wrap = useWrap();
+  const rows = useMemo(() => numberDiff(diff), [diff]);
   const added = diff.filter((d) => d.t === '+').length;
   const removed = diff.filter((d) => d.t === '-').length;
   return (
@@ -41,15 +55,23 @@ function DiffCode({ diff, lang }: { diff: DiffLine[]; lang: Lang }) {
       <p className="diff-summary">
         <span className="diff-add-text">+{added} added</span> <span className="diff-del-text">−{removed} removed</span>
       </p>
-      <div className={`code-scroll code-embedded code-diff tok${wrap ? ' is-wrap' : ''}`} style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize: TAB_SIZE[lang] }} role="region" aria-label="Diff between the original and the improved code" tabIndex={0}>
+      <div className={`code-scroll code-embedded code-diff${wrap ? ' is-wrap' : ''}`} style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize: TAB_SIZE[lang] }} role="region" aria-label="Diff between the original and the improved code" tabIndex={0}>
         <div className="code-body">
-          {diff.map((d, i) => (
-            <div key={i} className={`cl${d.t === '+' ? ' is-tint diff-add' : d.t === '-' ? ' is-tint diff-del' : ''}`}>
-              <span className="ln diff-sign">
-                <span aria-hidden="true">{d.t === ' ' ? '' : d.t === '-' ? '−' : '+'}</span>
+          {rows.map((d, i) => (
+            <div key={i} className={`cl${d.t === '+' ? ' diff-add' : d.t === '-' ? ' diff-del' : ''}`}>
+              <span className="ln diff-ln">
+                <span className="diff-no" aria-hidden="true">
+                  {d.oldNo ?? ''}
+                </span>
+                <span className="diff-no" aria-hidden="true">
+                  {d.newNo ?? ''}
+                </span>
+                <span className="diff-sign" aria-hidden="true">
+                  {d.t === ' ' ? '' : d.t === '-' ? '−' : '+'}
+                </span>
                 <span className="sr-only">{SIGN_LABEL[d.t]}</span>
               </span>
-              <span className="lc" style={{ ['--ind' as string]: indentOfHtml(d.html, TAB_SIZE[lang]) }} dangerouslySetInnerHTML={{ __html: d.html }} />
+              <LineContent html={d.html} />
             </div>
           ))}
         </div>
@@ -88,11 +110,11 @@ export function Writeup({ snippet }: { snippet: Snippet }) {
     return (
       <section key={i} className="writeup-section">
         <h3>{s.section}</h3>
-        <Html as="div" className="prose tok" html={parts[0] ?? ''} />
+        <Html as="div" className="prose" html={parts[0] ?? ''} />
         {hasMarker && (
           <>
             <ImprovedToggle snippet={snippet} noun={noun} />
-            {parts.slice(1).join('').trim() !== '' && <Html as="div" className="prose tok" html={parts.slice(1).join('')} />}
+            {parts.slice(1).join('').trim() !== '' && <Html as="div" className="prose" html={parts.slice(1).join('')} />}
           </>
         )}
       </section>

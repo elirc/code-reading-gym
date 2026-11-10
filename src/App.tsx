@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { TopNav } from './components/ui';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MAIN_ID, TopNav } from './components/ui';
 import { loadIndex } from './lib/data';
 import { useShortcuts } from './lib/hooks';
 import { usePrefs } from './lib/prefs';
@@ -43,6 +43,8 @@ export function App() {
     };
   }, [attempt]);
 
+  const knownIds = useMemo(() => (index.status === 'ready' ? new Set(index.snippets.map((m) => m.id)) : null), [index]);
+
   const focusSearch = useCallback(() => {
     const input = document.getElementById(SEARCH_INPUT_ID);
     if (input) {
@@ -54,13 +56,13 @@ export function App() {
   }, []);
   useShortcuts({ '/': focusSearch });
 
-  if (route.name === 'settings') return <Settings />;
+  if (route.name === 'settings') return <Settings knownIds={knownIds} />;
 
   if (index.status === 'error') {
     return (
       <div className="page">
         <TopNav current="none" />
-        <main className="page-main state-card">
+        <main className="page-main state-card" id={MAIN_ID} tabIndex={-1}>
           <h1>The library did not load</h1>
           <p>The connection may have dropped. Your progress is stored on this device and is not affected.</p>
           <p className="state-actions">
@@ -77,7 +79,7 @@ export function App() {
     return (
       <div className="page">
         <TopNav current="none" />
-        <main className="page-main" aria-busy="true">
+        <main className="page-main" aria-busy="true" id={MAIN_ID} tabIndex={-1}>
           <p role="status" className="loading">
             Loading the library…
           </p>

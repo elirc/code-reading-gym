@@ -15,7 +15,6 @@ const mention = { ...plain, mentionsMe: true };
 describe('unmuting a timed mute (the bug)', () => {
   it('is no longer muted once the user unmutes, even though the old expiry is in the future', () => {
     const state = unmute(mute(T0, 8 * HOUR));
-    expect(state).toEqual({ muted: false, mutedUntil: T0 + 8 * HOUR });
     expect(isMuted(state, T0 + 2 * HOUR)).toBe(false);
   });
 

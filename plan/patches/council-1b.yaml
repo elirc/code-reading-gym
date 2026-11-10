@@ -1,0 +1,13 @@
+# Follow-up to council-1.yaml: adjustments needed after the first checker run
+# (interleaving of lengths in python/junior, one cross-language near-duplicate).
+py-junior-010:
+  length: long
+  brief: >-
+    Export reader module with chunked reading, a header and dialect check, a typed row record and a small main, built on a class whose __iter__ and __enter__/__exit__ stream rows lazily and always close the file
+py-junior-013: { length: medium }
+py-junior-028: { length: long }
+py-junior-037: { length: medium }
+ts-mid-030:
+  domain: reporting
+  brief: >-
+    Report view-model starts a load on every filter change and applies whichever load finishes last, so a slow load for the old date range replaces the newer one; the test resolves controlled promises out of order

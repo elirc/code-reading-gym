@@ -104,6 +104,9 @@ export const REFACTORINGS = [
   'Move Function', 'Combine Functions into Class', 'Encapsulate Variable', 'Replace Loop with Pipeline',
   'Separate Query from Modifier', 'Replace Magic Literal', 'Introduce Discriminated Union', 'Lift State Up',
   'Extract Custom Hook', 'Derive Instead of Sync',
+  // Added after council review 1: cures the original list had no honest name for.
+  'Remove Dead Code', 'Replace Callback with Promise', 'Replace Pipe with Pipeline',
+  'Replace Index Key with Stable Key', 'Narrow Exception', 'Parse at Boundary', 'Inject Dependency',
 ];
 
 export function normName(s: string): string {

@@ -33,11 +33,33 @@ export function isValidId(id: string): boolean {
   return ID_RE.test(id);
 }
 
+const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Minimum shape the screens rely on. A file that fails this is treated like a failed request, so
+ * the learner gets the retry card instead of a crash.
+ */
+export function isUsableSnippet(v: unknown, id: string): v is Snippet {
+  if (!isRecord(v) || v.id !== id || typeof v.title !== 'string') return false;
+  const code = v.code;
+  if (!isRecord(code) || typeof code.source !== 'string' || !isStringArray(code.html) || code.html.length === 0) return false;
+  if (!Array.isArray(v.questions) || !v.questions.every((q) => isRecord(q) && typeof q.id === 'string' && typeof q.prompt === 'string')) return false;
+  if (!Array.isArray(v.review) || !v.review.every((c) => isRecord(c) && typeof c.start === 'number' && typeof c.end === 'number' && typeof c.html === 'string')) return false;
+  if (!Array.isArray(v.writeup) || !v.writeup.every((w) => isRecord(w) && typeof w.section === 'string' && typeof w.html === 'string')) return false;
+  if (v.improved !== undefined && !(isRecord(v.improved) && isStringArray(v.improved.html))) return false;
+  if (v.diff !== undefined && !Array.isArray(v.diff)) return false;
+  return isStringArray(v.tags) && isStringArray(v.smells ?? []) && isStringArray(v.refactorings ?? []);
+}
+
 export function loadSnippet(id: string): Promise<Snippet> {
   if (!isValidId(id)) return Promise.reject(new Error('Invalid snippet id'));
   let p = snippetPromises.get(id);
   if (!p) {
-    p = getJson<Snippet>(`${DATA_BASE}/s/${id}.json`);
+    p = getJson<unknown>(`${DATA_BASE}/s/${id}.json`).then((data) => {
+      if (!isUsableSnippet(data, id)) throw new Error(`s/${id}.json has an unexpected shape`);
+      return { ...data, smells: data.smells ?? [], refactorings: data.refactorings ?? [], bugClass: data.bugClass ?? null };
+    });
     snippetPromises.set(id, p);
     p.catch(() => {
       if (snippetPromises.get(id) === p) snippetPromises.delete(id);

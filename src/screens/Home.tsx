@@ -2,7 +2,7 @@
 // SPOILER RULE: rows and cards here show neutral fields only. Topic names appear only in the
 // accuracy table, which is built from revealed snippets, and in filter chips the learner set in practice mode.
 import { useEffect, useMemo } from 'react';
-import { TopNav } from '../components/ui';
+import { MAIN_ID, TopNav } from '../components/ui';
 import { prefetchSnippet } from '../lib/data';
 import { useDocumentTitle } from '../lib/hooks';
 import { KIND_LABEL, LANG_LABEL, LENGTH_LABEL, LEVEL_LABEL, STATUS_LABEL, TOPIC_LABEL } from '../lib/labels';
@@ -57,8 +57,8 @@ export function Home({ index }: { index: SnippetMeta[] }) {
   return (
     <div className="page">
       <TopNav current="home" />
-      <main className="page-main home">
-        <h1 className="sr-only">Home</h1>
+      <main className="page-main home" id={MAIN_ID} tabIndex={-1}>
+        <h1>Home</h1>
         <section className="next-card" aria-label="Next exercise">
           <p className="eyebrow">Read first. Judge second.</p>
           <button type="button" className="btn btn-primary btn-xl" disabled={!next} onClick={() => next && navigate(hrefFor.exercise(next.id))}>

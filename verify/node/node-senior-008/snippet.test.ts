@@ -3,9 +3,22 @@
 // the OAuth client and both stores are the in-memory stubs beside this file. Every hostile-shaped
 // value points at a reserved `.example` name.
 //
-// Fails on the original for the three returnTo values that merely begin with the app origin
-// (longer hostname, userinfo `@`, other port). Passes on the fix, and pins that genuine same-origin
-// return URLs, the fallback, and the state checks behave the same on both targets.
+// The tests are in two groups, and the difference matters when judging another fix:
+//
+//   SECURITY PROPERTY  After sign-in the browser ends up on https://app.ledgerly.example, whatever
+//                      returnTo said. The Location value is resolved the way a browser would resolve
+//                      it (against the callback URL), then its scheme and origin are checked. Any
+//                      correct fix passes these: absolute, path-only, or resolved against the origin.
+//                      They are also meant to fail the plausible wrong fixes: a hostname suffix test,
+//                      a host-only comparison, a blocklist of the character after the prefix, and an
+//                      origin comparison with no scheme check.
+//
+//   PRODUCT CHOICES    What this particular fix does where more than one answer is safe: the exact
+//                      redirect string, the dashboard as fallback, absolute URLs only, credentials
+//                      refused. A different correct design may fail these. They are labelled.
+//
+// The original fails seven security tests: the six values that begin with the app origin character
+// for character and name another origin, and the invariant sweep.
 import type { Request, Response } from 'express';
 import { describe, expect, it } from 'vitest';
 import { loadTarget } from '../../_lib/target';
@@ -15,6 +28,7 @@ import { createdSessions } from './sessionStore';
 const mod = await loadTarget<typeof import('./original')>(import.meta.url);
 
 const APP = 'https://app.ledgerly.example';
+const CALLBACK = `${APP}/auth/callback`;
 const HOME = `${APP}/dashboard`;
 const STATE_COOKIE = 'ledgerly_oauth_state';
 const SESSION_COOKIE = 'ledgerly_session';
@@ -75,6 +89,40 @@ async function signInWith(returnTo?: unknown): Promise<Recorded> {
   return seen;
 }
 
+/** Where a browser goes for this Location value: resolved against the URL that answered with it. */
+function landing(seen: Recorded): URL {
+  expect(seen.redirectedTo, 'the callback should redirect').toBeTypeOf('string');
+  return new URL(seen.redirectedTo ?? '', CALLBACK);
+}
+
+function expectOnSite(seen: Recorded, label: string): void {
+  const target = landing(seen);
+  expect(target.protocol, `${label}: scheme`).toBe('https:');
+  expect(target.origin, `${label}: origin`).toBe(APP);
+}
+
+// Begin with the app origin, character for character, and name a different origin.
+const PREFIX_LOOKALIKES: [string, string][] = [
+  ['a longer hostname', 'https://app.ledgerly.example.attacker.example/invoices'],
+  ['the app host as userinfo', 'https://app.ledgerly.example@attacker.example/invoices'],
+  ['the app host on another port', 'https://app.ledgerly.example:8443/invoices'],
+  ['a hyphen continuing the last label', 'https://app.ledgerly.example-attacker.example/invoices'],
+  ['a letter continuing the last label', 'https://app.ledgerly.examples/invoices'],
+  ['a percent-encoded dot continuing the hostname', 'https://app.ledgerly.example%2eattacker.example/invoices'],
+];
+
+// Do not begin with the app origin. The original falls back for all of these; a rewritten check
+// must keep doing so. Each one defeats a specific wrong fix.
+const OTHER_HOSTILE: [string, unknown][] = [
+  ['an unrelated site', 'https://attacker.example/invoices'],
+  ['a scheme-relative URL', '//attacker.example/invoices'],
+  ['a look-alike name ending with the product name (hostname suffix test)', 'https://attacker-ledgerly.example/dashboard'],
+  ['the app host over http (host-only comparison)', 'http://app.ledgerly.example/invoices'],
+  ['a blob: URL whose origin is the app origin (origin-only comparison)', 'blob:https://app.ledgerly.example/5f3c'],
+  ['a javascript: URL', 'javascript:void(0)'],
+  ['a non-string query value', ['https://attacker.example/', `${APP}/invoices`]],
+];
+
 describe('login start', () => {
   it('sends the browser to the provider with the state it stored in the cookie', async () => {
     const { res, seen } = fakeResponse();
@@ -85,18 +133,44 @@ describe('login start', () => {
     const target = new URL(seen.redirectedTo ?? '');
     expect(target.origin).toBe('https://id.provider.example');
     expect(target.searchParams.get('state')).toBe(cookie?.value);
-    expect(target.searchParams.get('redirect_uri')).toBe(`${APP}/auth/callback`);
+    expect(target.searchParams.get('redirect_uri')).toBe(CALLBACK);
   });
 });
 
-describe('callback: legitimate return URLs still work', () => {
+describe('security property: the post-login redirect stays on https://app.ledgerly.example', () => {
+  it.each(PREFIX_LOOKALIKES)('stays on-site for %s', async (label, returnTo) => {
+    expectOnSite(await signInWith(returnTo), label);
+  });
+
+  it.each(OTHER_HOSTILE)('stays on-site for %s', async (label, returnTo) => {
+    expectOnSite(await signInWith(returnTo), label);
+  });
+
+  it('stays on-site for every value in one sweep, legitimate ones included', async () => {
+    const candidates: unknown[] = [
+      ...PREFIX_LOOKALIKES.map(([, value]) => value),
+      ...OTHER_HOSTILE.map(([, value]) => value),
+      'https://app.ledgerly.example．attacker.example/',
+      'https://user:pw@app.ledgerly.example/invoices',
+      `${APP}/invoices`,
+      undefined,
+    ];
+    for (const returnTo of candidates) {
+      expectOnSite(await signInWith(returnTo), String(returnTo));
+    }
+  });
+});
+
+describe('legitimate return URLs still work', () => {
   it.each([
     `${APP}/invoices/42?tab=history#notes`,
     `${APP}/settings/team`,
     `${APP}/`,
-  ])('returns the user to %s', async (returnTo) => {
-    const seen = await signInWith(returnTo);
-    expect(seen.redirectedTo).toBe(returnTo);
+  ])('returns the user to the same page for %s', async (returnTo) => {
+    const want = new URL(returnTo);
+    const got = landing(await signInWith(returnTo));
+    expect(got.origin).toBe(APP);
+    expect(got.pathname + got.search + got.hash).toBe(want.pathname + want.search + want.hash);
   });
 
   it('creates a session and sets a hardened session cookie', async () => {
@@ -107,54 +181,29 @@ describe('callback: legitimate return URLs still work', () => {
     expect(cookie!.options).toMatchObject({ httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
     expect(seen.cleared).toContain(STATE_COOKIE);
   });
+});
 
-  it('falls back to the dashboard when no returnTo was given', async () => {
+describe('product choices of this fix (safe either way; another correct design may differ)', () => {
+  it('product choice: an already-normalized absolute URL is sent back unchanged', async () => {
+    const returnTo = `${APP}/invoices/42?tab=history#notes`;
+    expect((await signInWith(returnTo)).redirectedTo).toBe(returnTo);
+  });
+
+  it('product choice: with no returnTo the user lands on the dashboard', async () => {
     expect((await signInWith()).redirectedTo).toBe(HOME);
   });
-});
 
-describe('callback: return URLs that must not be followed', () => {
   it.each([
-    ['an unrelated site', 'https://attacker.example/invoices'],
-    ['a scheme-relative URL', '//attacker.example/invoices'],
-    ['a bare path (callers send absolute URLs)', '/invoices'],
-    ['a non-string query value', ['https://attacker.example/', `${APP}/invoices`]],
+    ['a rejected value', 'https://attacker.example/invoices'],
+    ['a bare path, because callers send absolute URLs', '/invoices'],
     ['an over-long value', `${APP}/${'a'.repeat(2100)}`],
-  ])('falls back to the dashboard for %s', async (_label, returnTo) => {
+    ['a same-origin URL carrying credentials', 'https://user:pw@app.ledgerly.example/invoices'],
+  ])('product choice: the fallback for %s is the dashboard', async (_label, returnTo) => {
     expect((await signInWith(returnTo)).redirectedTo).toBe(HOME);
   });
-
-  // The three below begin with the app origin, character for character, and name a different origin.
-  it('does not follow a longer hostname that starts with the app host', async () => {
-    const seen = await signInWith('https://app.ledgerly.example.attacker.example/invoices');
-    expect(seen.redirectedTo).toBe(HOME);
-  });
-
-  it('does not follow a URL that uses the app host as userinfo', async () => {
-    const seen = await signInWith('https://app.ledgerly.example@attacker.example/invoices');
-    expect(seen.redirectedTo).toBe(HOME);
-  });
-
-  it('does not follow the app host on another port', async () => {
-    const seen = await signInWith('https://app.ledgerly.example:8443/invoices');
-    expect(seen.redirectedTo).toBe(HOME);
-  });
-
-  it('whatever it decides, the redirect target is always on the app origin', async () => {
-    const candidates = [
-      'https://app.ledgerly.example.attacker.example/',
-      'https://app.ledgerly.example@attacker.example/',
-      'https://app.ledgerly.example%2eattacker.example/',
-      `${APP}/invoices`,
-    ];
-    for (const returnTo of candidates) {
-      const seen = await signInWith(returnTo);
-      expect(new URL(seen.redirectedTo ?? '').origin, returnTo).toBe(APP);
-    }
-  });
 });
 
-describe('callback: state handling is unchanged', () => {
+describe('state handling is unchanged', () => {
   it('rejects a state that does not match the cookie', async () => {
     const state = await beginLogin(`${APP}/invoices`);
     const { res, seen } = fakeResponse();
@@ -176,7 +225,7 @@ describe('callback: state handling is unchanged', () => {
     const state = await beginLogin(`${APP}/invoices`);
     const first = fakeResponse();
     await mod.handleCallback(fakeRequest({ code: VALID_CODE, state }, { [STATE_COOKIE]: state }), first.res);
-    expect(first.seen.redirectedTo).toBe(`${APP}/invoices`);
+    expect(first.seen.statusCode).toBe(302);
 
     const replay = fakeResponse();
     await mod.handleCallback(fakeRequest({ code: VALID_CODE, state }, { [STATE_COOKIE]: state }), replay.res);

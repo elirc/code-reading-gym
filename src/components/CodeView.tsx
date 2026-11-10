@@ -1,55 +1,76 @@
 // The original code view. It renders the snippet and nothing else: no hints, no annotations,
 // no kind. Review comments live on a separate annotated copy (AnnotatedCode), never here.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { copyText } from '../lib/clipboard';
-import { useIsDesktop } from '../lib/hooks';
+import { useIsNarrow } from '../lib/hooks';
 import { TAB_SIZE } from '../lib/labels';
 import { FONT_MAX, FONT_MIN, setPrefs, usePrefs } from '../lib/prefs';
 import type { Lang } from '../types';
 
 const LONG_LINES = 60;
-const MAX_HANG = 24;
 
-/** Leading whitespace of each line in columns, used for the hanging indent when wrapping. */
-export function indentColumns(source: string, tabSize: number): number[] {
-  return source.split('\n').map((line) => {
-    let cols = 0;
-    for (const ch of line) {
-      if (ch === ' ') cols += 1;
-      else if (ch === '\t') cols += tabSize;
-      else break;
-    }
-    return Math.min(cols, MAX_HANG);
-  });
+/**
+ * Splits a highlighted line into its leading whitespace and the rest of the HTML.
+ *
+ * The indentation is rendered in its own non-wrapping box (LineContent), outside the wrappable
+ * text. That is what keeps a wrapped line honest: the first token always starts on the row beside
+ * the line number, and continuation rows hang under it. (With the indentation inside the wrappable
+ * flow, a long first token made the browser break after the whitespace and show a blank first row.)
+ */
+export function splitIndent(html: string): { indent: string; rest: string } {
+  let indent = '';
+  let rest = '';
+  let i = 0;
+  while (i < html.length) {
+    const ch = html[i]!;
+    if (ch === '<') {
+      const close = html.indexOf('>', i);
+      if (close === -1) break;
+      rest += html.slice(i, close + 1);
+      i = close + 1;
+    } else if (ch === ' ' || ch === '\t') {
+      indent += ch;
+      i += 1;
+    } else break;
+  }
+  return { indent, rest: rest + html.slice(i) };
 }
 
-/** Same measure for a pre-highlighted line, where only the HTML is at hand (diff rows). */
-export function indentOfHtml(html: string, tabSize: number): number {
-  return indentColumns(html.replace(/<[^>]*>/g, ''), tabSize)[0] ?? 0;
-}
+/** One line of code: indentation box + text. Used by every code surface in the app. */
+export const LineContent = memo(function LineContent({ html }: { html: string }) {
+  const { indent, rest } = useMemo(() => splitIndent(html), [html]);
+  return (
+    <span className="lc">
+      <span className="li">{indent}</span>
+      <span className="lt" dangerouslySetInnerHTML={{ __html: rest }} />
+    </span>
+  );
+});
 
+/** Wrap: the learner's choice, else on for phone widths and off for anything wider. */
 export function useWrap(): boolean {
   const prefs = usePrefs();
-  const desktop = useIsDesktop();
-  return prefs.wrap === 'auto' ? !desktop : prefs.wrap === 'on';
+  const narrow = useIsNarrow();
+  return prefs.wrap === 'auto' ? narrow : prefs.wrap === 'on';
 }
 
 interface LineProps {
   n: number;
   html: string;
-  indent: number;
   pressed: boolean;
   tint: boolean;
   picked: boolean;
+  /** Roving tabindex: exactly one line number is in the tab order. */
+  tabStop: boolean;
 }
 
-const Line = memo(function Line({ n, html, indent, pressed, tint, picked }: LineProps) {
+const Line = memo(function Line({ n, html, pressed, tint, picked, tabStop }: LineProps) {
   return (
     <div className={`cl${tint ? ' is-tint' : ''}${picked ? ' is-picked' : ''}`} data-line={n}>
-      <button type="button" className="ln" aria-label={`Line ${n}`} aria-pressed={pressed}>
+      <button type="button" className="ln" aria-label={`Line ${n}`} aria-pressed={pressed} tabIndex={tabStop ? 0 : -1}>
         {n}
       </button>
-      <span className="lc" style={{ ['--ind' as string]: indent }} dangerouslySetInnerHTML={{ __html: html }} />
+      <LineContent html={html} />
     </div>
   );
 });
@@ -67,16 +88,18 @@ export interface CodeViewProps {
   onToggleLine?: (line: number, extendRange: boolean) => void;
 }
 
+export const CODE_REGION_ID = 'code-region';
+
 export function CodeView({ html, source, lang, title, selecting = false, selected, onToggleLine }: CodeViewProps) {
   const prefs = usePrefs();
   const wrap = useWrap();
   const [highlighted, setHighlighted] = useState<ReadonlySet<number>>(() => new Set());
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
   const [jump, setJump] = useState('');
+  const [tabLine, setTabLine] = useState(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const tabSize = TAB_SIZE[lang];
-  const indents = useMemo(() => indentColumns(source, tabSize), [source, tabSize]);
   const picked = useMemo(() => new Set(selected ?? []), [selected]);
   const long = html.length > LONG_LINES;
 
@@ -103,6 +126,23 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
     } else if (onNumber) {
       toggleHighlight(n);
     }
+  };
+
+  // Roving tabindex: Tab reaches one line number; arrows, Home/End and Page keys move between them.
+  const lineButton = (n: number) => scrollRef.current?.querySelector<HTMLElement>(`[data-line="${n}"] > .ln`);
+  const onBodyKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-line]');
+    if (!row || !(e.target as HTMLElement).classList.contains('ln')) return;
+    const n = Number(row.dataset.line);
+    const moves: Record<string, number> = { ArrowDown: n + 1, ArrowUp: n - 1, Home: 1, End: html.length, PageDown: n + 10, PageUp: n - 10 };
+    const to = moves[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    lineButton(Math.min(html.length, Math.max(1, to)))?.focus();
+  };
+  const onBodyFocus = (e: FocusEvent<HTMLDivElement>) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-line]');
+    if (row && (e.target as HTMLElement).classList.contains('ln')) setTabLine(Number(row.dataset.line));
   };
 
   // Slim scroll indicator: position is written straight to the DOM, so scrolling never re-renders the code.
@@ -135,6 +175,7 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
     const n = Math.min(html.length, Math.max(1, Math.round(Number(jump))));
     if (!Number.isFinite(n)) return;
     setHighlighted((prev) => new Set(prev).add(n));
+    setTabLine(n);
     const row = scrollRef.current?.querySelector<HTMLElement>(`[data-line="${n}"]`);
     row?.scrollIntoView?.({ block: 'center' });
     setJump(String(n));
@@ -191,19 +232,20 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
       <div className="code-frame">
         <div
           ref={scrollRef}
-          className={`code-scroll code-fill tok${wrap ? ' is-wrap' : ''}${selecting ? ' is-selecting' : ''}`}
+          id={CODE_REGION_ID}
+          className={`code-scroll code-fill${wrap ? ' is-wrap' : ''}${selecting ? ' is-selecting' : ''}`}
           style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize }}
           role="region"
           aria-label={`Code: ${title}, ${html.length} lines`}
           tabIndex={0}
           onScroll={long ? syncThumb : undefined}
         >
-          <div className="code-body" onClick={onBodyClick}>
+          <div className="code-body" onClick={onBodyClick} onKeyDown={onBodyKeyDown} onFocus={onBodyFocus}>
             {html.map((line, i) => {
               const n = i + 1;
               const isPicked = picked.has(n);
               const isHl = highlighted.has(n);
-              return <Line key={n} n={n} html={line} indent={indents[i] ?? 0} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} />;
+              return <Line key={n} n={n} html={line} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} tabStop={n === tabLine} />;
             })}
           </div>
         </div>

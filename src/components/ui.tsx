@@ -1,5 +1,5 @@
 // Small shared UI pieces: icons, pills, chips, tabs, switch, top navigation.
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, useId, useRef, type ErrorInfo, type KeyboardEvent, type ReactNode } from 'react';
 import type { Tone } from '../lib/labels';
 import { hrefFor } from '../lib/router';
 
@@ -152,6 +152,7 @@ export function TopNav({ current }: { current: 'home' | 'browse' | 'settings' | 
   );
   return (
     <header className="topnav">
+      <SkipLink targetId={MAIN_ID}>Skip to content</SkipLink>
       <a className="brand" href={hrefFor.home}>
         <span className="brand-mark" aria-hidden="true">
           {'{ }'}
@@ -165,6 +166,66 @@ export function TopNav({ current }: { current: 'home' | 'browse' | 'settings' | 
       </nav>
     </header>
   );
+}
+
+export const MAIN_ID = 'main-content';
+
+/**
+ * A skip link that is visible only while focused. Hash routing owns the URL fragment, so this is a
+ * button that moves focus rather than an in-page anchor.
+ */
+export function SkipLink({ targetId, children, before }: { targetId: string; children: ReactNode; before?: () => void }) {
+  return (
+    <button
+      type="button"
+      className="skip-link"
+      onClick={() => {
+        before?.();
+        // Let any state change from `before` render first.
+        window.setTimeout(() => document.getElementById(targetId)?.focus(), 0);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Last line of defence: a render error shows a calm message and a way out instead of a blank page. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  private readonly reset = () => this.setState({ failed: false });
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Nothing to report to: there is no server. The message below is the handling.
+  }
+  componentDidMount(): void {
+    window.addEventListener('hashchange', this.reset);
+  }
+  componentWillUnmount(): void {
+    window.removeEventListener('hashchange', this.reset);
+  }
+  render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="page">
+        <main className="page-main state-card" role="alert">
+          <h1>Something went wrong on this screen</h1>
+          <p>Your progress is stored separately and is not affected. Going back home usually clears it.</p>
+          <p className="state-actions">
+            <a className="btn btn-primary" href={hrefFor.home} onClick={this.reset}>
+              Go home
+            </a>
+            <a className="btn" href={hrefFor.browse} onClick={this.reset}>
+              Browse the library
+            </a>
+          </p>
+        </main>
+      </div>
+    );
+  }
 }
 
 export function Html({ html, as: Tag = 'span', className }: { html: string; as?: 'span' | 'div'; className?: string }) {

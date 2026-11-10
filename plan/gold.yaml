@@ -1,0 +1,53 @@
+# The four gold slots. Their snippets are written (content/<lang>/<level>/<id>.md), so these
+# records are frozen: plan:check fails if plan/slots.yaml differs from them.
+
+- id: py-mid-017
+  lang: python
+  level: mid
+  topic: refactoring
+  kind: smell
+  primary: [Flag Argument, Repeated Switches]
+  refactorings: [Remove Flag Argument, Replace Conditional with Lookup Table]
+  domain: shipping
+  length: short
+  questions: true
+  typed: false
+  brief: Pricing function with express and member flags and per-zone branches
+
+- id: ts-mid-001
+  lang: typescript
+  level: mid
+  topic: logic
+  kind: bug
+  primary: [short-circuit-mistake]
+  domain: chat
+  length: short
+  questions: true
+  brief: Mute check written as isMuted && until === null || until > now lacks parentheses, so an unmuted user with a leftover future timestamp counts as muted
+
+- id: react-mid-006
+  lang: react
+  level: mid
+  topic: logic
+  kind: clean
+  primary: [ignore-flag-in-effect-cleanup]
+  domain: geolocation
+  length: short
+  questions: true
+  trap: true
+  legacy_class: false
+  brief: Place autocomplete effect never aborts its fetch, only sets an ignore flag in cleanup; looks leaky, but a stale response can never be applied
+
+- id: node-senior-008
+  lang: node
+  level: senior
+  topic: security
+  kind: bug
+  primary: [open-redirect]
+  domain: auth-sessions
+  length: medium
+  questions: true
+  flavor: ts
+  open_ended: false
+  brief: OAuth callback validates returnTo with startsWith(allowedOrigin), which also accepts a look-alike host that merely begins with the allowed origin
+

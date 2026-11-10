@@ -1,0 +1,32 @@
+# Follow-up to council-1.yaml: cross-language near-duplicates found on the final read
+# (same mechanism in two languages), including two that the first patch introduced.
+ts-junior-038:
+  brief: >-
+    Search wrapper catches the client's error, logs only err.message and rethrows that string, so callers receive a bare string with no stack, status code or instanceof check
+py-junior-036:
+  domain: inventory
+  brief: >-
+    Inventory recount CLI whose single main() indexes sys.argv by hand, loads two CSV files, matches SKUs, computes variances and prints a table
+node-junior-027:
+  domain: shipping
+  brief: >-
+    Order cancel route nests its checks for login, ownership, order state, refund window and stock return six levels in, with an else for each
+node-mid-040:
+  primary: [clamp-before-asin-for-antipodal-points]
+  brief: >-
+    Haversine helper clamps its intermediate value with Math.min(1, a) before the square root and asin; looks like it hides a bug, but rounding can push a past 1 for antipodal points and yield NaN
+ts-junior-064:
+  brief: >-
+    Monthly totals are sorted by their month label with localeCompare, so the report runs Apr, Aug, Dec instead of calendar order
+node-junior-040:
+  brief: >-
+    Top-pages script sorts with the comparator (a, b) => a.views < b.views, which returns a boolean instead of a number, so the ranking barely changes
+node-junior-034:
+  brief: >-
+    Audit-log search router with listing, export and detail routes builds its filter query with a template literal around req.query.actor and runs it against node:sqlite
+node-mid-070:
+  brief: >-
+    Refund route adds up partial refunds as floats and compares the sum with the charge using <=, so a third 0.10 refund against a 0.30 charge is rejected as exceeding it
+react-junior-032:
+  brief: >-
+    Publishing progress bar computes Math.floor(done / total) * 100, so it reads 0% until the very last article has been published

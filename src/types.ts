@@ -60,14 +60,15 @@ export interface DiffLine {
 }
 
 export interface Snippet extends SnippetMeta {
-  context: string;
+  context: string;       // plain text as authored
+  contextHtml?: string;  // sanitized inline HTML rendered from `context` (inline code etc.); prefer when present
   // html = one pre-highlighted string per source line. Each is a run of
   // <span style="--sl:#hex;--sd:#hex">…</span> tokens (light/dark colors as CSS variables).
   code: { source: string; language: string; html: string[] };
   questions: Question[];
   review: ReviewComment[];                    // sorted by end, then start
   writeup: { section: string; html: string }[]; // fixed order; code blocks inside are pre-highlighted
-  improved?: { source: string; html: string[] }; // absent on clean snippets without code
+  improved?: { source: string; html: string[] }; // bug and smell only; never present on clean snippets
   diff?: DiffLine[];                          // present iff improved is present
   smells: string[];
   refactorings: string[];

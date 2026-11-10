@@ -9,6 +9,15 @@
  * "Not applied" is checked two ways. The DOM is the primary evidence. Because React 18 no longer
  * warns about updates on an unmounted component, the unmount case would be unobservable in the
  * DOM, so `useState` is wrapped to count calls to the state setter the snippet makes.
+ *
+ * Limits of that counter: it only sees the named `useState` import. State held through
+ * `React.useState` (default export) or `useReducer` is invisible to it, so for a snippet written
+ * that way the count assertions would pass vacuously. The first test is the positive control: it
+ * fails if the counter does not move when a current response is applied.
+ *
+ * Correctness tests only look at the first argument of `searchPlaces`, so a variant that also
+ * passes an AbortSignal satisfies them. Tests titled "characterization:" pin choices of this
+ * snippet that another correct design could make differently.
  */
 import { StrictMode } from 'react';
 import { act, render, screen } from '@testing-library/react';
@@ -63,6 +72,7 @@ const fail = (term: string) => act(async () => requestFor(term).reject(new Error
 
 const shownLabels = () => screen.queryAllByRole('button').map((b) => b.textContent);
 const noop = () => {};
+const requestedTerms = () => vi.mocked(searchPlaces).mock.calls.map((call) => call[0]);
 
 beforeEach(() => {
   requests = [];
@@ -82,20 +92,23 @@ afterEach(() => {
 
 test('shows the suggestions for the query and reports the selected place', async () => {
   const onSelect = vi.fn();
-  render(<PlaceSuggestions query="spri" onSelect={onSelect} />);
+  render(<PlaceSuggestions debouncedQuery="spri" onSelect={onSelect} />);
   expect(screen.queryByRole('list')).toBeNull();
 
+  expect(setterCalls.count).toBe(0);
   await respond('spri', SPRI);
   expect(shownLabels()).toEqual(['Springfield, IL', 'Springdale, AR']);
+  // Positive control for the setter counter used by the "not applied" assertions below.
+  expect(setterCalls.count).toBeGreaterThan(0);
 
   act(() => screen.getByRole('button', { name: 'Springdale, AR' }).click());
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(SPRI[1]);
 });
 
 test('a slow response for the older query does not replace the newer results', async () => {
-  const { rerender } = render(<PlaceSuggestions query="spr" onSelect={noop} />);
-  rerender(<PlaceSuggestions query="spri" onSelect={noop} />);
-  expect(vi.mocked(searchPlaces).mock.calls).toEqual([['spr'], ['spri']]);
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
+  expect(requestedTerms()).toEqual(['spr', 'spri']);
 
   await respond('spri', SPRI);
   expect(shownLabels()).toEqual(['Springfield, IL', 'Springdale, AR']);
@@ -107,8 +120,8 @@ test('a slow response for the older query does not replace the newer results', a
 });
 
 test('the older response arriving first is never shown, not even briefly', async () => {
-  const { rerender } = render(<PlaceSuggestions query="spr" onSelect={noop} />);
-  rerender(<PlaceSuggestions query="spri" onSelect={noop} />);
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
 
   await respond('spr', SPR);
   expect(screen.queryByRole('list')).toBeNull();
@@ -119,8 +132,8 @@ test('the older response arriving first is never shown, not even briefly', async
 });
 
 test('a late failure of the older query does not wipe the newer results', async () => {
-  const { rerender } = render(<PlaceSuggestions query="spr" onSelect={noop} />);
-  rerender(<PlaceSuggestions query="spri" onSelect={noop} />);
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
 
   await respond('spri', SPRI);
   await fail('spr');
@@ -128,32 +141,36 @@ test('a late failure of the older query does not wipe the newer results', async 
 });
 
 test('a failure of the current query clears the list', async () => {
-  const { rerender } = render(<PlaceSuggestions query="spr" onSelect={noop} />);
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
   await respond('spr', SPR);
-  rerender(<PlaceSuggestions query="spri" onSelect={noop} />);
-  expect(shownLabels()).toEqual(['Spruce Grove, AB', 'Spring Hill, TN']);
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
 
   await fail('spri');
   expect(screen.queryByRole('list')).toBeNull();
 });
 
-test('a response that lands after the box is cleared is dropped', async () => {
-  const { rerender } = render(<PlaceSuggestions query="be" onSelect={noop} />);
-  rerender(<PlaceSuggestions query="" onSelect={noop} />);
-  expect(vi.mocked(searchPlaces)).toHaveBeenCalledTimes(1);
+test('a response that lands after the box is cleared is dropped, also once a new term is typed', async () => {
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="be" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="" onSelect={noop} />);
+  expect(requestedTerms()).toEqual(['be']);
 
-  const callsBeforeStale = setterCalls.count;
   await respond('be', [place('Bend, OR')]);
   expect(screen.queryByRole('list')).toBeNull();
-  expect(setterCalls.count).toBe(callsBeforeStale);
+  expect(setterCalls.count).toBe(0);
+
+  // Hiding the list for a short term is not what protects it: the response was never stored.
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
+  expect(screen.queryByRole('list')).toBeNull();
+  await respond('spri', SPRI);
+  expect(shownLabels()).toEqual(['Springfield, IL', 'Springdale, AR']);
 });
 
 test('nothing is applied after unmount, on success or on failure', async () => {
-  const first = render(<PlaceSuggestions query="spr" onSelect={noop} />);
+  const first = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
   first.unmount();
   await respond('spr', SPR);
 
-  const second = render(<PlaceSuggestions query="spri" onSelect={noop} />);
+  const second = render(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
   second.unmount();
   await fail('spri');
 
@@ -161,22 +178,22 @@ test('nothing is applied after unmount, on success or on failure', async () => {
   expect(document.body.querySelector('ul')).toBeNull();
 });
 
-test('queries shorter than two characters make no request and clear the list', async () => {
-  const { rerender } = render(<PlaceSuggestions query=" s " onSelect={noop} />);
+test('queries shorter than two characters make no request and hide the list', async () => {
+  const { rerender } = render(<PlaceSuggestions debouncedQuery=" s " onSelect={noop} />);
   expect(vi.mocked(searchPlaces)).not.toHaveBeenCalled();
 
-  rerender(<PlaceSuggestions query="spr" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
   await respond('spr', SPR);
   expect(shownLabels()).toHaveLength(2);
 
-  rerender(<PlaceSuggestions query="s" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="s" onSelect={noop} />);
   expect(screen.queryByRole('list')).toBeNull();
   expect(vi.mocked(searchPlaces)).toHaveBeenCalledTimes(1);
 });
 
 test('a trailing space neither refetches nor invalidates the request in flight', async () => {
-  const { rerender } = render(<PlaceSuggestions query="spr" onSelect={noop} />);
-  rerender(<PlaceSuggestions query="spr " onSelect={noop} />);
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
+  rerender(<PlaceSuggestions debouncedQuery="spr " onSelect={noop} />);
   expect(vi.mocked(searchPlaces)).toHaveBeenCalledTimes(1);
 
   await respond('spr', SPR);
@@ -186,15 +203,26 @@ test('a trailing space neither refetches nor invalidates the request in flight',
 test('under StrictMode only the second, surviving effect run applies its response', async () => {
   render(
     <StrictMode>
-      <PlaceSuggestions query="spr" onSelect={noop} />
+      <PlaceSuggestions debouncedQuery="spr" onSelect={noop} />
     </StrictMode>,
   );
   // Development StrictMode runs effect, cleanup, effect: two requests for the same term.
-  expect(vi.mocked(searchPlaces).mock.calls).toEqual([['spr'], ['spr']]);
+  expect(requestedTerms()).toEqual(['spr', 'spr']);
 
   await respond('spr', [place('From the discarded run')]);
   expect(screen.queryByRole('list')).toBeNull();
 
   await respond('spr', SPR);
   expect(shownLabels()).toEqual(['Spruce Grove, AB', 'Spring Hill, TN']);
+});
+
+test('characterization: the previous suggestions stay visible while the next term loads', async () => {
+  const { rerender } = render(<PlaceSuggestions debouncedQuery="spr" onSelect={noop} />);
+  await respond('spr', SPR);
+
+  rerender(<PlaceSuggestions debouncedQuery="spri" onSelect={noop} />);
+  expect(shownLabels()).toEqual(['Spruce Grove, AB', 'Spring Hill, TN']);
+
+  await respond('spri', []);
+  expect(screen.queryByRole('list')).toBeNull();
 });

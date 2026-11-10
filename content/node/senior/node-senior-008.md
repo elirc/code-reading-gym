@@ -34,8 +34,8 @@ const MAX_RETURN_TO_LENGTH = 2048;
 const callbackUrl = `${config.appOrigin}/auth/callback`;
 const homeUrl = `${config.appOrigin}/dashboard`;
 
-function cookieOptions(path: string, maxAgeSeconds: number) {
-  return { httpOnly: true, secure: true, sameSite: 'lax' as const, path, maxAge: maxAgeSeconds * 1000 };
+function cookieOptions(path: string, seconds: number) {
+  return { httpOnly: true, secure: true, sameSite: 'lax' as const, path, maxAge: seconds * 1000 };
 }
 
 function sameToken(received: string, expected: string): boolean {
@@ -128,11 +128,11 @@ A reviewer proposes replacing line 29 with a check that `new URL(returnTo).hostn
 - [x] `https://attacker-ledgerly.example/dashboard`
 - [ ] `https://app.ledgerly.example@attacker.example/dashboard`
 - [ ] `https://attacker.example/app.ledgerly.example`
-> Parsing fixes the first, third and fourth: their hostnames are `app.ledgerly.example.attacker.example`, `attacker.example` and `attacker.example`. But a suffix test on the hostname is the same mistake from the other end. `attacker-ledgerly.example` is a separate registrable name that anyone can buy, and it ends with the expected text. The proposal also ignores scheme and port. Compare the whole `origin`, or at minimum require the hostname to equal the name or end with `.` plus the name.
+> Parsing fixes the first, third and fourth: their hostnames are `app.ledgerly.example.attacker.example`, `attacker.example` and `attacker.example`. But a suffix test on the hostname is the same mistake from the other end. `attacker-ledgerly.example` is a separate registrable name that anyone can buy, and it ends with the expected text. The proposal also ignores scheme and port. Compare the scheme and the whole `origin` for equality.
 
 ## Review
 
-- L29 | security | `startsWith(config.appOrigin)` checks characters, not the host. `https://app.ledgerly.example.attacker.example/` and `https://app.ledgerly.example@attacker.example/` both pass and both leave the site; the same host on any other port passes too. Parse the value and compare `origin` for equality, then redirect to the parsed `href`.
+- L29 | security | `startsWith(config.appOrigin)` checks characters, not the host. `https://app.ledgerly.example.attacker.example/` and `https://app.ledgerly.example@attacker.example/` both pass and both leave the site; the same host on any other port passes too. Parse the value, require `https:` and an `origin` equal to ours, then redirect to the parsed `href`.
 - L36-38 | design | `returnTo` is stored exactly as received and judged only at line 85. Checking at the sink is the right place for the decision, but it means the pending-login store holds caller-chosen text for ten minutes and the length cap on line 28 applies after storage. Run the same resolver here as well and store its result, keeping the one at the sink.
 - L21-25 | praise | Constant-time comparison done properly: `timingSafeEqual` throws on buffers of different length, and the length check in front of it prevents that.
 - L53-66 | praise | The state cookie is cleared on every path, the query state must match it, and `take` consumes the pending login, so a state works once and only in the browser that started the flow. Keeping the PKCE verifier server-side with it is a good touch.
@@ -147,19 +147,19 @@ These are the two handlers of an authorization-code login: one starts the flow, 
 ### What to notice
 Start at the sinks. A redirect is only as safe as the string handed to it, and there are two: line 40 and line 85. Line 40 sends a URL built by the provider client from values the server picked. Line 85 sends `resolveReturnTo(pending.returnTo)`, so trace that backwards: `pending` comes out of the store on line 65, it was written on line 38, and the value came from `req.query.returnTo` on line 36.
 
-Two things on that path look like protection and are not. The value spends ten minutes in a server-side store, which can make it feel like server data; storage does not change who wrote it. And the state check on lines 55 to 59 is solid, but it proves that this browser started this flow. It says nothing about who composed the link that started it.
+Two things on that path look like protection and are not. The value sits in a server-side store, but storage does not change who wrote it. And the state check on lines 55 to 59 is solid, but it proves that this browser started this flow. It says nothing about who composed the link that started it.
 
-That leaves line 29 as the only judgment the value ever receives, so ask what it compares. It compares characters. The browser will not: it parses the string into scheme, userinfo, host, port and path, and goes to the host. The origin string `https://app.ledgerly.example` stops partway through the authority, with nothing after it to say the hostname has ended. So the next characters can keep going. `.attacker.example` extends the hostname. `@attacker.example` reclassifies everything before it as a username. `:8443` picks a different port. Node's `URL` class, which follows the same WHATWG rules browsers do, reports the origins of those three as `https://app.ledgerly.example.attacker.example`, `https://attacker.example` and `https://app.ledgerly.example:8443`.
+That leaves line 29 as the only judgment the value ever receives, so ask what it compares. It compares characters. The browser will not: it parses the string into scheme, userinfo, host, port and path, and goes to the host. The origin string `https://app.ledgerly.example` stops partway through the authority, with nothing after it to say the hostname has ended. So the next characters can keep going. `.attacker.example` extends the hostname. `@attacker.example` reclassifies everything before it as a username. `:8443` picks a different port. Node's `URL` class, which follows the same WHATWG rules browsers do, reports the origins of those three as `https://app.ledgerly.example.attacker.example`, `https://attacker.example` and `https://app.ledgerly.example:8443`. Even a plain letter or hyphen works, because the last label is not finished either: `https://app.ledgerly.examples/` and `https://app.ledgerly.example-attacker.example/` are both foreign hosts. That is why blocking a few "next characters" cannot repair the check.
 
 Whenever validation is `startsWith`, `endsWith` or `includes` on a URL, check whether the match can stop or start inside a component.
 
 ### Why it matters
-The link the victim clicks really is on the product's domain: `https://app.ledgerly.example/auth/login?returnTo=…`. They authenticate with the real identity provider, with their password manager and second factor behaving normally. Only then are they moved to a page the attacker controls, whose address begins with the product's hostname. A "your session expired, sign in again" form at that moment is far more convincing than a cold phishing email, because every check the user has been taught to make has already passed.
+The link the victim clicks really is on the product's domain: `https://app.ledgerly.example/auth/login?returnTo=…`. They authenticate with the real identity provider. Only then are they moved to a page the attacker controls; in the longer-hostname form its address even begins with the product's hostname. A "your session expired, sign in again" form at that moment is far more convincing than a cold phishing email, because every check the user has been taught to make has already passed.
 
-It is worth being exact about the limit, too. Nothing secret travels with this redirect: the session cookie is host-only and the authorization code was already spent. The damage is borrowed trust, not a stolen token.
+Be exact about the limit, too. Nothing secret travels with this redirect: the session cookie is host-only and the authorization code was already spent. The damage is borrowed trust, not a stolen token.
 
 ### Fixed version
-Only `resolveReturnTo` changes. It parses the value and compares the whole origin for equality.
+Only `resolveReturnTo` changes. It parses the value, requires `https:` and an origin equal to ours, and refuses embedded credentials.
 
 ```typescript
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -178,8 +178,8 @@ const MAX_RETURN_TO_LENGTH = 2048;
 const callbackUrl = `${config.appOrigin}/auth/callback`;
 const homeUrl = `${config.appOrigin}/dashboard`;
 
-function cookieOptions(path: string, maxAgeSeconds: number) {
-  return { httpOnly: true, secure: true, sameSite: 'lax' as const, path, maxAge: maxAgeSeconds * 1000 };
+function cookieOptions(path: string, seconds: number) {
+  return { httpOnly: true, secure: true, sameSite: 'lax' as const, path, maxAge: seconds * 1000 };
 }
 
 function sameToken(received: string, expected: string): boolean {
@@ -190,8 +190,15 @@ function sameToken(received: string, expected: string): boolean {
 
 function resolveReturnTo(returnTo: string | undefined): string {
   if (!returnTo || returnTo.length > MAX_RETURN_TO_LENGTH) return homeUrl;
-  const target = URL.parse(returnTo);
-  return target?.origin === config.appOrigin ? target.href : homeUrl;
+  let target: URL;
+  try {
+    target = new URL(returnTo);
+  } catch {
+    return homeUrl;
+  }
+  const onSite = target.protocol === 'https:' && target.origin === config.appOrigin;
+  const hasCredentials = target.username !== '' || target.password !== '';
+  return onSite && !hasCredentials ? target.href : homeUrl;
 }
 
 // GET /auth/login?returnTo=<the page the user was on>
@@ -251,23 +258,27 @@ export async function handleCallback(req: Request, res: Response): Promise<void>
 }
 ```
 
-`URL.parse` returns `null` for input that is not a URL where `new URL` would throw; it exists in current Node 22 releases, and on an older runtime a `try`/`catch` around `new URL` does the same job. No base is passed, so `/invoices` and `//attacker.example` do not parse and fall back to the dashboard. That matches today's callers, which send absolute URLs.
+`new URL` with no base throws on `/invoices` and `//attacker.example`, so both still fall back to the dashboard; callers send absolute URLs. The `try`/`catch` form runs on Node 20. `URL.parse`, which returns `null` where `new URL` throws, was added in v22.1.0.
 
-Two deliberate details. The redirect uses `target.href`, the parser's own serialization, so the string that was judged and the string that is sent cannot differ. As a result a bare origin comes back with a trailing slash, and spellings of our own origin that the prefix test turned away, such as an uppercase host or an explicit `:443`, are now accepted and normalized. And `config.appOrigin` must itself be a serialized origin (lowercase, no trailing slash), because `origin` is compared with `===`.
+Three deliberate details:
+
+- **Origin alone is not enough.** `new URL('blob:https://app.ledgerly.example/5f3c').origin` is `https://app.ledgerly.example`, because a blob URL reports the origin of the URL inside it. The prefix test happened to reject that value, so an origin-only fix would accept something the flawed code refused. The scheme is checked as well; hard-coding `https:` matches the `secure` cookies this module already sets.
+- **Credentials are refused.** `https://user:pw@app.ledgerly.example/x` has our origin, but userinfo has no business in a `Location` header. It falls back to the dashboard, as it did before.
+- **The redirect uses `target.href`,** the parser's serialization, so the string judged and the string sent cannot differ. Visible effects: a bare origin gains a trailing slash, an explicit `:443` is dropped, and an uppercase host or leading whitespace, which the prefix test turned away, is now accepted and normalized. `config.appOrigin` must itself be a serialized origin (lowercase, no trailing slash).
 
 The alternatives each have a catch:
 
-- **`startsWith(config.appOrigin + '/')`.** The one-character patch does close these three cases, because the slash ends the authority inside the prefix. It also rejects the bare origin, and it keeps the team reasoning about URLs as text: the next edit (a second allowed origin, a config value that already ends in a slash) reopens the question.
-- **Relative paths only.** Accept `/invoices/42` and prepend the origin yourself. This is a good design, and the usual check, "starts with `/` but not `//`", is wrong. For `http` and `https` URLs the parser treats a backslash as a slash, so `/\attacker.example` resolved against the app origin has the origin `https://attacker.example`; tabs and newlines are stripped before parsing, so a tab between two slashes does the same. Resolve with `new URL(returnTo, config.appOrigin)` and compare `origin` here too.
-- **Nothing URL-shaped from the client.** Send a route key that the server maps to a path, or have the server record the page when it answers 401. Nothing is left to validate, at the cost of arbitrary deep links.
+- **`startsWith(config.appOrigin + '/')`.** The one-character patch closes every case above, because the slash ends the authority inside the prefix. It also rejects the bare origin, and it keeps the team reasoning about URLs as text: a second allowed origin, or a config value that already ends in a slash, reopens the question.
+- **Relative paths only.** Accept `/invoices/42` and prepend the origin. A good design, but the usual check, "starts with `/` but not `//`", is wrong. For `http` and `https` the parser treats a backslash as a slash, so `/\attacker.example` resolved against the app origin has the origin `https://attacker.example`; tabs and newlines are stripped before parsing, so a tab between two slashes does the same. Resolve with `new URL(returnTo, config.appOrigin)` and compare here too.
+- **Nothing URL-shaped from the client.** Send a route key the server maps to a path. Nothing is left to validate, at the cost of arbitrary deep links.
 
-One residual holds for every origin-based check: any path on the site is allowed, including an endpoint that itself redirects or has side effects on GET. Keep those off GET.
+One residual holds for every origin-based check: any path on the site is allowed, including an endpoint that itself redirects or has side effects on GET.
 
 ### Takeaways
 - Find the redirect sinks first and trace each argument back to its source. A hop through a store or a cookie does not change who wrote the value.
 - Ask what a check compares. Prefix, suffix and substring tests on a URL compare characters; the browser acts on parsed components.
-- Compare the parsed `origin` for equality, and redirect to the value you parsed, not the string you received.
-- Test a URL validator with hostile shapes: a longer hostname, `@`, another port, `//`, a backslash.
+- Compare the parsed scheme and `origin` for equality, and redirect to the value you parsed, not the string you received.
+- Test a fix against inputs the old code rejected as well as the ones it accepted: a longer hostname, `@`, another port, `//`, a backslash, `blob:`.
 
 ### Go deeper
 - OWASP Cheat Sheet Series, "Unvalidated Redirects and Forwards Cheat Sheet".

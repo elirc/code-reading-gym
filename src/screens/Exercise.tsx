@@ -2,34 +2,37 @@
 //
 // SPOILER RULE for this file: before reveal, only the neutral fields (title, lang, level, lines,
 // estMinutes, context, code, question prompts/options) may be rendered. Kind, topic, tags, headline,
-// smells, bug class, review comments and the write-up are rendered solely by <RevealPanel>, which is
-// mounted only when progress says the snippet is revealed. The one opt-in exception is the
-// "show kind before reading" setting.
+// smells, bug class, review comments and the write-up are rendered solely by <RevealPanel> and the
+// reveal announcement, which exist only when progress says the snippet is revealed. Answer
+// correctness is not computed, stored or exported before reveal either. The one opt-in exception is
+// the "show kind before reading" setting.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { CodeView } from '../components/CodeView';
+import { CODE_REGION_ID, CodeView } from '../components/CodeView';
 import { QuestionsPanel } from '../components/Questions';
-import { RevealPanel, type RevealTab } from '../components/Reveal';
-import { Icon, Pill, Tabs, TopNav, tabPanelProps } from '../components/ui';
+import { RevealPanel, VERDICT_HEADING_ID, type RevealTab } from '../components/Reveal';
+import { Html, Icon, MAIN_ID, Pill, SkipLink, Tabs, TopNav, tabPanelProps } from '../components/ui';
 import { loadSnippet, prefetchSnippet } from '../lib/data';
 import { useDocumentTitle, useIsDesktop, useShortcuts } from '../lib/hooks';
 import { KIND_LABEL, KIND_TONE, LANG_LABEL, LEVEL_LABEL } from '../lib/labels';
 import { filterSnippets, neighbours, pickNext } from '../lib/library';
 import { PANE_MAX, PANE_MIN, setPrefs, usePrefs } from '../lib/prefs';
-import { hasValue, isShortValue, toAnswerRecord, toDraft } from '../lib/questions';
+import { checkAnswer, hasValue, MAX_LINE_PICKS, toDraft, toStoredValue } from '../lib/questions';
 import { hrefFor, navigate } from '../lib/router';
-import { useSearchQuery } from '../lib/session';
-import { updateProgress, useProgress } from '../progress/state';
+import { setSearchQuery, useSearchQuery } from '../lib/session';
+import { ensureOpened, gradeAnswers, lockAnswer, revealSnippet, setBookmark, setNote, unlockAnswer, useProgress } from '../progress/state';
+import { isAnswered } from '../progress/types';
 import type { Question, Snippet, SnippetMeta } from '../types';
 
 type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; snippet: Snippet };
 type PhoneTab = 'code' | RevealTab;
+type ContextMode = 'auto' | 'open' | 'closed';
 
 export function NotFound({ what }: { what: string }) {
   useDocumentTitle('Not found');
   return (
     <div className="page">
       <TopNav current="none" />
-      <main className="page-main state-card">
+      <main className="page-main state-card" id={MAIN_ID} tabIndex={-1}>
         <h1>{what}</h1>
         <p>Nothing is wrong on your side. The link may be old, or the library may have changed since it was made.</p>
         <p className="state-actions">
@@ -69,8 +72,9 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
   const [revealTab, setRevealTab] = useState<RevealTab>('review');
   const [justRevealed, setJustRevealed] = useState(false);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [contextMode, setContextMode] = useState<ContextMode>('auto');
   const questionsBtn = useRef<HTMLButtonElement>(null);
-  const splitRef = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const lastLine = useRef<number | null>(null);
 
@@ -88,7 +92,7 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
       (snippet) => {
         if (!live) return;
         setLoad({ status: 'ready', snippet });
-        updateProgress(id, {}); // creates the "opened" record, or refreshes the last-visit time
+        ensureOpened(id); // first visit only; opening an existing record writes nothing
       },
       () => live && setLoad({ status: 'error' }),
     );
@@ -101,8 +105,13 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
   const questions = useMemo(() => snippet?.questions ?? [], [snippet]);
   const answers = useMemo(() => p?.answers ?? {}, [p?.answers]);
 
-  // Previous / next within the current filtered list, and the next unread pick.
-  const list = useMemo(() => filterSnippets(index, progress, prefs.filters, prefs.practiceMode, query), [index, progress, prefs.filters, prefs.practiceMode, query]);
+  // Previous / next within the current filtered list. A search left over from Browse only applies
+  // while this snippet is part of its results; otherwise it would silently disable the arrows.
+  const { list, searchApplied } = useMemo(() => {
+    const filtered = filterSnippets(index, progress, prefs.filters, prefs.practiceMode, query);
+    if (query.trim() === '' || filtered.some((m) => m.id === id)) return { list: filtered, searchApplied: query.trim() !== '' };
+    return { list: filterSnippets(index, progress, prefs.filters, prefs.practiceMode, ''), searchApplied: false };
+  }, [index, progress, prefs.filters, prefs.practiceMode, query, id]);
   const { prev, next } = useMemo(() => neighbours(index, list, id), [index, list, id]);
   const nextPick = useMemo(() => pickNext(index, progress, prefs.filters, prefs.practiceMode, prefs.seed, id), [index, progress, prefs.filters, prefs.practiceMode, prefs.seed, id]);
   useEffect(() => {
@@ -110,29 +119,35 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
     prefetchSnippet(nextPick?.id);
   }, [next?.id, nextPick?.id]);
 
+  // Answers that reached a revealed record without a verdict (locked on another device, revealed
+  // here or there) are checked now. Same change time, so every device converges on one record.
+  useEffect(() => {
+    if (!revealed || questions.length === 0) return;
+    const grades: Record<string, boolean> = {};
+    for (const q of questions) {
+      const a = answers[q.id];
+      if (!isAnswered(a) || a.correct !== undefined) continue;
+      const verdict = checkAnswer(q, a.value);
+      if (verdict !== undefined) grades[q.id] = verdict;
+    }
+    if (Object.keys(grades).length > 0) gradeAnswers(id, grades, false);
+  }, [revealed, questions, answers, id]);
+
   const draftOf = useCallback((q: Question): unknown => (q.id in drafts ? drafts[q.id] : toDraft(q, answers[q.id])), [drafts, answers]);
   const onDraft = useCallback((q: Question, value: unknown) => setDrafts((d) => ({ ...d, [q.id]: value })), []);
   const canLock = useCallback((q: Question) => hasValue(q, draftOf(q)), [draftOf]);
 
+  // Lock-in stores the value only. Whether it is right is worked out at reveal, not before.
   const onLock = (q: Question) => {
-    if (!hasValue(q, draftOf(q))) return;
-    updateProgress(id, (prevP) => ({ answers: { ...prevP?.answers, [q.id]: toAnswerRecord(q, draftOf(q)) } }));
+    if (revealed || !hasValue(q, draftOf(q))) return;
+    lockAnswer(id, q.id, toStoredValue(q, draftOf(q)));
   };
   const onUnlock = (q: Question) => {
+    if (revealed) return;
     setDrafts((d) => ({ ...d, [q.id]: toDraft(q, answers[q.id]) }));
-    updateProgress(id, (prevP) => {
-      const rest = { ...prevP?.answers };
-      delete rest[q.id];
-      return { answers: rest };
-    });
+    unlockAnswer(id, q.id);
   };
-  const onGrade = (q: Question, correct: boolean) => {
-    updateProgress(id, (prevP) => {
-      const cur = prevP?.answers?.[q.id];
-      const text = cur && isShortValue(cur.value) ? cur.value.text : '';
-      return { answers: { ...prevP?.answers, [q.id]: { correct, value: { text, graded: true } } } };
-    });
-  };
+  const onGrade = (q: Question, correct: boolean) => gradeAnswers(id, { [q.id]: correct }, true);
 
   const closeQuestions = useCallback(() => {
     setQuestionsOpen(false);
@@ -151,13 +166,18 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
 
   const reveal = () => {
     if (!snippet || revealed) return;
-    // Complete drafts count as answers even if the learner did not press "Lock in".
-    const all = { ...answers };
+    const final: Record<string, { value: unknown; correct?: boolean }> = {};
     for (const q of questions) {
-      const d = draftOf(q);
-      if (!all[q.id] && hasValue(q, d)) all[q.id] = toAnswerRecord(q, d);
+      const locked = answers[q.id];
+      let value: unknown;
+      if (isAnswered(locked)) value = locked.value;
+      // A complete draft counts even without "Lock in". A multi-select draft does not: there is no
+      // telling a finished selection from a half-ticked one, so it stays "not answered".
+      else if (q.type !== 'multi' && hasValue(q, draftOf(q))) value = toStoredValue(q, draftOf(q));
+      else continue;
+      final[q.id] = { value, correct: checkAnswer(q, value) };
     }
-    updateProgress(id, { status: 'revealed', ...(Object.keys(all).length > 0 ? { answers: all } : {}) });
+    revealSnippet(id, final);
     setQuestionsOpen(false);
     setPhoneTab('review');
     setRevealTab('review');
@@ -172,10 +192,10 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
     k: () => go(prev),
   });
 
-  // Line questions: tapping lines in the original view builds the answer.
+  // Line questions: tapping lines in the original view builds the answer (at most MAX_LINE_PICKS).
   const q = questions[activeQ];
   const lineQuestionOpen = questionsOpen && !revealed && q?.type === 'line';
-  const selecting = lineQuestionOpen && q !== undefined && answers[q.id] === undefined;
+  const selecting = lineQuestionOpen && q !== undefined && !isAnswered(answers[q.id]);
   const selectedLines = useMemo(() => {
     if (!lineQuestionOpen || !q) return undefined;
     const d = draftOf(q);
@@ -185,9 +205,10 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
     if (!q || !selecting) return;
     const cur = new Set(Array.isArray(draftOf(q)) ? (draftOf(q) as number[]) : []);
     if (extend && lastLine.current !== null) {
-      for (let n = Math.min(lastLine.current, line); n <= Math.max(lastLine.current, line); n++) cur.add(n);
+      const step = lastLine.current <= line ? 1 : -1;
+      for (let n = lastLine.current; n !== line + step && cur.size < MAX_LINE_PICKS; n += step) cur.add(n);
     } else if (cur.has(line)) cur.delete(line);
-    else cur.add(line);
+    else if (cur.size < MAX_LINE_PICKS) cur.add(line);
     lastLine.current = line;
     onDraft(q, [...cur].sort((a, b) => a - b));
   };
@@ -211,23 +232,28 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
     setDragWidth(null);
   };
   const onSplitKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === 'ArrowLeft' ? 2 : e.key === 'ArrowRight' ? -2 : 0;
-    if (!step) return;
+    const to = e.key === 'ArrowLeft' ? prefs.paneWidth + 2 : e.key === 'ArrowRight' ? prefs.paneWidth - 2 : e.key === 'Home' ? PANE_MAX : e.key === 'End' ? PANE_MIN : null;
+    if (to === null) return;
     e.preventDefault();
-    setPrefs({ paneWidth: clampPane(prefs.paneWidth + step) });
+    setPrefs({ paneWidth: clampPane(to) });
   };
 
   const bookmarked = p?.bookmarked === true;
-  const questionsLabel = `Questions (${questions.length})`;
+  const tabbed = revealed && !isDesktop;
+  const sheetOpen = questionsOpen && !revealed && !isDesktop;
+  const contextCollapsed = contextMode === 'closed' || (contextMode === 'auto' && sheetOpen);
+  const layout = !revealed ? 'ex-reading' : isDesktop ? 'ex-split' : 'ex-tabbed';
   const showQuestionsBtn = snippet !== null && questions.length > 0 && !revealed;
 
   const questionsButton = showQuestionsBtn && (
     <button ref={questionsBtn} type="button" className="btn" aria-expanded={questionsOpen} onClick={toggleQuestions}>
-      {questionsLabel}
+      Questions ({questions.length})
     </button>
   );
+  // While the sheet is open on a phone, "Lock in answer" is the only filled button: Reveal sits
+  // right under it and cannot be undone, so it drops to the outline style there.
   const revealButton = snippet !== null && !revealed && (
-    <button type="button" className="btn btn-primary" onClick={reveal}>
+    <button type="button" className={`btn${sheetOpen ? ' btn-outline' : ' btn-primary'}`} onClick={reveal}>
       Reveal review
     </button>
   );
@@ -243,19 +269,23 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
       </a>
     ));
 
-  const code = snippet && (
-    <CodeView html={snippet.code.html} source={snippet.code.source} lang={snippet.lang} title={snippet.title} selecting={selecting} selected={selectedLines} onToggleLine={onToggleLine} />
-  );
-  const revealProps = snippet && {
-    snippet,
-    progress: p,
-    onGrade,
-    onNote: (note: string) => updateProgress(id, { note }),
-    focusVerdict: justRevealed,
+  const changePhoneTab = (t: PhoneTab) => {
+    setJustRevealed(false); // a tab switch must not pull focus back to the verdict
+    setPhoneTab(t);
   };
 
   return (
-    <div className={`ex${revealed ? ' is-revealed' : ''}`}>
+    <div className={`ex ${layout}`}>
+      <div className="skip-links">
+        <SkipLink targetId={CODE_REGION_ID} before={() => tabbed && changePhoneTab('code')}>
+          Skip to code
+        </SkipLink>
+        {revealed && snippet && (
+          <SkipLink targetId={VERDICT_HEADING_ID} before={() => tabbed && phoneTab === 'code' && changePhoneTab('review')}>
+            Skip to review
+          </SkipLink>
+        )}
+      </div>
       <header className="ex-head">
         <a className="icon-btn" href={hrefFor.browse} aria-label="Back to browse">
           <Icon name="back" />
@@ -279,22 +309,48 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
           <button type="button" className="icon-btn" aria-label="Next in list" disabled={!next} onClick={() => go(next)}>
             <Icon name="next" />
           </button>
-          <button type="button" className="icon-btn" aria-label="Bookmark" aria-pressed={bookmarked} onClick={() => updateProgress(id, { bookmarked: !bookmarked })}>
+          <button type="button" className="icon-btn" aria-label="Bookmark" aria-pressed={bookmarked} onClick={() => setBookmark(id, !bookmarked)}>
             <Icon name="bookmark" filled={bookmarked} />
           </button>
         </div>
       </header>
 
-      <div className="ex-sub">
-        <p className="ex-meta">
-          <span>{LANG_LABEL[meta.lang]}</span>
-          <span>{LEVEL_LABEL[meta.level]}</span>
-          <span>{meta.lines} lines</span>
-          <span>about {meta.estMinutes} min</span>
-          {prefs.showKind && !revealed && <Pill tone={KIND_TONE[meta.kind]}>{KIND_LABEL[meta.kind]}</Pill>}
-        </p>
-        {snippet && <p className="ex-context">{snippet.context}</p>}
+      <div className={`ex-sub${contextCollapsed ? ' is-collapsed' : ''}`}>
+        <div className="ex-sub-row">
+          <p className="ex-meta">
+            <span>{LANG_LABEL[meta.lang]}</span>
+            <span>{LEVEL_LABEL[meta.level]}</span>
+            <span>{meta.lines} lines</span>
+            <span>about {meta.estMinutes} min</span>
+            {prefs.showKind && !revealed && <Pill tone={KIND_TONE[meta.kind]}>{KIND_LABEL[meta.kind]}</Pill>}
+          </p>
+          {searchApplied && (
+            <span className="search-chip">
+              <span className="search-chip-text">
+                Search: <q>{query.trim()}</q>
+              </span>
+              <button type="button" className="search-chip-clear" aria-label="Clear search" onClick={() => setSearchQuery('')}>
+                <Icon name="close" />
+              </button>
+            </span>
+          )}
+          {snippet && !isDesktop && (
+            <button type="button" className="ex-context-toggle" aria-expanded={!contextCollapsed} aria-controls="ex-context" onClick={() => setContextMode(contextCollapsed ? 'open' : 'closed')}>
+              {contextCollapsed ? 'Show context' : 'Hide context'}
+            </button>
+          )}
+        </div>
+        {snippet && (
+          <p className="ex-context" id="ex-context">
+            {snippet.contextHtml ? <Html html={snippet.contextHtml} /> : snippet.context}
+          </p>
+        )}
       </div>
+
+      {/* Exists before reveal (empty) so that the announcement is spoken when it fills. */}
+      <p className="sr-only" role="status">
+        {revealed && justRevealed && snippet ? `Review revealed: ${KIND_LABEL[snippet.kind]}. ${snippet.headline}` : ''}
+      </p>
 
       {load.status === 'loading' && (
         <main className="ex-state" aria-busy="true">
@@ -304,20 +360,46 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
       {load.status === 'error' && (
         <main className="ex-state state-card">
           <h2>This exercise did not load</h2>
-          <p>The connection may have dropped. Your progress is safe.</p>
+          <p>The connection may have dropped, or the file for this exercise is damaged. Your progress is safe.</p>
           <p className="state-actions">
             <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
               Try again
             </button>
+            <a className="btn" href={hrefFor.browse}>
+              Back to browse
+            </a>
           </p>
         </main>
       )}
 
-      {snippet && revealProps && !revealed && (
-        <main className={`ex-body ex-reading${questionsOpen ? ' has-questions' : ''}`}>
-          <div className="ex-code">{code}</div>
-          {questionsOpen && (
+      {snippet && tabbed && (
+        <Tabs
+          idBase="ex"
+          label="Exercise views"
+          tabs={[
+            { id: 'code', label: 'Code' },
+            { id: 'review', label: 'Review' },
+            { id: 'writeup', label: 'Write-up' },
+          ]}
+          active={phoneTab}
+          onChange={changePhoneTab}
+        />
+      )}
+
+      {snippet && (
+        <main className={`ex-body${questionsOpen && !revealed ? ' has-questions' : ''}`} ref={splitRef} style={layout === 'ex-split' ? { ['--pane' as string]: `${pane}%` } : undefined} {...(tabbed ? tabPanelProps('ex', phoneTab) : {})}>
+          {/*
+            ONE original-code container for the whole life of the exercise. It is the first child in
+            every layout, so reveal and tab switches never remount it: scroll position and highlighted
+            lines survive. On the tabbed layout it is parked (kept in layout, invisible) while another
+            tab shows.
+          */}
+          <div key="code" className="ex-code" hidden={tabbed && phoneTab !== 'code'}>
+            <CodeView html={snippet.code.html} source={snippet.code.source} lang={snippet.lang} title={snippet.title} selecting={selecting} selected={selectedLines} onToggleLine={onToggleLine} />
+          </div>
+          {!revealed && questionsOpen && (
             <QuestionsPanel
+              key="questions"
               variant={isDesktop ? 'side' : 'sheet'}
               questions={questions}
               active={activeQ}
@@ -331,53 +413,38 @@ function ExerciseView({ meta, index }: { meta: SnippetMeta; index: SnippetMeta[]
               onClose={closeQuestions}
             />
           )}
+          {revealed && isDesktop && (
+            <div
+              key="splitter"
+              className={`splitter${dragWidth !== null ? ' is-dragging' : ''}`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the review pane"
+              aria-valuemin={PANE_MIN}
+              aria-valuemax={PANE_MAX}
+              aria-valuenow={pane}
+              tabIndex={0}
+              onPointerDown={onSplitDown}
+              onPointerMove={onSplitMove}
+              onPointerUp={onSplitUp}
+              onPointerCancel={onSplitUp}
+              onKeyDown={onSplitKey}
+            />
+          )}
+          {revealed && (isDesktop || phoneTab !== 'code') && (
+            <div key="reveal" className="ex-reveal">
+              <RevealPanel
+                snippet={snippet}
+                progress={p}
+                onGrade={onGrade}
+                onNote={(note: string) => setNote(id, note)}
+                focusVerdict={justRevealed}
+                tab={isDesktop ? revealTab : phoneTab === 'writeup' ? 'writeup' : 'review'}
+                onTab={isDesktop ? setRevealTab : undefined}
+              />
+            </div>
+          )}
         </main>
-      )}
-
-      {snippet && revealProps && revealed && isDesktop && (
-        <main className="ex-body ex-split" ref={splitRef} style={{ ['--pane' as string]: `${pane}%` }}>
-          <div className="ex-code">{code}</div>
-          <div
-            className={`splitter${dragWidth !== null ? ' is-dragging' : ''}`}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize the review pane"
-            aria-valuemin={PANE_MIN}
-            aria-valuemax={PANE_MAX}
-            aria-valuenow={pane}
-            tabIndex={0}
-            onPointerDown={onSplitDown}
-            onPointerMove={onSplitMove}
-            onPointerUp={onSplitUp}
-            onPointerCancel={onSplitUp}
-            onKeyDown={onSplitKey}
-          />
-          <div className="ex-reveal">
-            <RevealPanel {...revealProps} tab={revealTab} onTab={setRevealTab} />
-          </div>
-        </main>
-      )}
-
-      {snippet && revealProps && revealed && !isDesktop && (
-        <>
-          <Tabs
-            idBase="ex"
-            label="Exercise views"
-            tabs={[
-              { id: 'code', label: 'Code' },
-              { id: 'review', label: 'Review' },
-              { id: 'writeup', label: 'Write-up' },
-            ]}
-            active={phoneTab}
-            onChange={(t) => {
-              setJustRevealed(false); // a tab switch must not pull focus back to the verdict
-              setPhoneTab(t);
-            }}
-          />
-          <main className="ex-body ex-tabbed" {...tabPanelProps('ex', phoneTab)}>
-            {phoneTab === 'code' ? <div className="ex-code">{code}</div> : <div className="ex-reveal">{<RevealPanel {...revealProps} tab={phoneTab} />}</div>}
-          </main>
-        </>
       )}
 
       {!isDesktop && snippet && (

@@ -2,8 +2,8 @@
 // SPOILER RULE: a row shows title, language, track, lines and status. The headline is added only for
 // snippets the learner has revealed. Kind appears only when "show kind before reading" is on.
 // Topic and kind filters are rendered only while practice mode is on.
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Chip, Icon, Pill, Switch, TopNav } from '../components/ui';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Chip, Icon, MAIN_ID, Pill, Switch, TopNav } from '../components/ui';
 import { useDocumentTitle, useIsDesktop } from '../lib/hooks';
 import { KIND_LABEL, KIND_TONE, LANG_LABEL, LENGTH_LABEL, LEVEL_LABEL, STATUS_LABEL, TOPIC_LABEL } from '../lib/labels';
 import { filterSnippets, statusOf } from '../lib/library';
@@ -14,6 +14,8 @@ import { useProgress } from '../progress/state';
 import { KINDS, LANGS, LEVELS, TOPICS, type SnippetMeta } from '../types';
 
 export const SEARCH_INPUT_ID = 'library-search';
+/** Rows rendered at first and added per "Show more": the full library is 800 rows, too many for a slow phone at once. */
+export const PAGE_SIZE = 60;
 
 function Group<K extends keyof Filters>({ name, field, values, labels, filters }: { name: string; field: K; values: Filters[K]; labels: Record<string, string>; filters: Filters }) {
   const selected = filters[field] as string[];
@@ -50,12 +52,18 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
     if (takeSearchFocusRequest()) searchRef.current?.focus();
   }, []);
 
-  const list = useMemo(() => filterSnippets(index, progress, f, prefs.practiceMode, query), [index, progress, f, prefs.practiceMode, query]);
+  // Typing stays instant: the list catches up a frame later, and only one page of rows is in the DOM.
+  const deferredQuery = useDeferredValue(query);
+  const list = useMemo(() => filterSnippets(index, progress, f, prefs.practiceMode, deferredQuery), [index, progress, f, prefs.practiceMode, deferredQuery]);
+  const [pages, setPages] = useState(1);
+  useEffect(() => setPages(1), [deferredQuery, f, prefs.practiceMode]);
+  const shown = useMemo(() => list.slice(0, pages * PAGE_SIZE), [list, pages]);
+  const remaining = list.length - shown.length;
 
   return (
     <div className="page">
       <TopNav current="browse" />
-      <main className="page-main browse">
+      <main className="page-main browse" id={MAIN_ID} tabIndex={-1}>
         <h1>Browse</h1>
         <div className="search">
           <Icon name="search" />
@@ -116,7 +124,7 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
           </div>
         ) : (
           <ul className="rows">
-            {list.map((m) => {
+            {shown.map((m) => {
               const p = progress[m.id];
               const status = statusOf(p);
               return (
@@ -146,6 +154,16 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
               );
             })}
           </ul>
+        )}
+        {remaining > 0 && (
+          <p className="show-more">
+            <button type="button" className="btn" onClick={() => setPages((n) => n + 1)}>
+              Show {Math.min(PAGE_SIZE, remaining)} more
+            </button>
+            <span className="section-hint">
+              Showing {shown.length} of {list.length}
+            </span>
+          </p>
         )}
       </main>
     </div>

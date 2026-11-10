@@ -58,6 +58,7 @@ export const BUG_CLASSES: Record<string, BugClass> = {
   'async-ordering': { topics: ['logic'] },
   'missing-await': { topics: ['logic'] },
   'race-condition': { topics: ['logic'] },
+  'missing-return-after-response': { topics: ['logic', 'errors'], added: true },
   'cache-invalidation': { topics: ['logic', 'performance'], added: true },
   // Error handling
   'swallowed-exception': { topics: ['errors'] },
@@ -80,6 +81,7 @@ export const BUG_CLASSES: Record<string, BugClass> = {
   'weak-token-comparison': { topics: ['security'] },
   'open-redirect': { topics: ['security'] },
   'prototype-pollution': { topics: ['security'] },
+  'missing-output-escaping': { topics: ['security'], added: true },
   // Performance
   'n-plus-one-query': { topics: ['performance'] },
   'quadratic-loop': { topics: ['performance'] },
@@ -149,47 +151,16 @@ export const MIN_TRAPS_PER_CELL = 2;
 export const SMELL_SHARE_WARN = 0.375;
 /** Two briefs in one language sharing more than this share of content words are flagged. */
 export const BRIEF_OVERLAP_MAX = 0.6;
-export const BRIEF_WORDS: [number, number] = [8, 30];
+/** Upper bound raised from 30 after council review 1: perf, race and async briefs must name their test observable. */
+export const BRIEF_WORDS: [number, number] = [8, 40];
+/** Across languages: same domain and same primary with more than this share of content words is a duplicate. */
+export const CROSS_LANG_OVERLAP_MAX = 0.5;
+/** Length must not predict kind: per-cell minimums. */
+export const MIN_LONG_BUGS: Record<Level, number> = { junior: 4, mid: 4, senior: 3 };
+export const MIN_ROOMY_TRAPS = 1; // traps that are medium or long
+export const MIN_SHORT_PLAIN_CLEANS = 2; // short clean slots that are not traps
 
-export const GOLD_SLOT = {
-  id: 'py-mid-017',
-  lang: 'python',
-  level: 'mid',
-  topic: 'refactoring',
-  kind: 'smell',
-  primary: ['Flag Argument', 'Repeated Switches'],
-  refactorings: ['Remove Flag Argument', 'Replace Conditional with Lookup Table'],
-  domain: 'shipping',
-  length: 'short',
-  questions: true,
-  typed: false,
-  brief: 'Pricing function with express and member flags and per-zone branches',
-} as const;
-
-// ---- shorthand used only by plan/src/*.txt (expanded by scripts/plan-build.ts) -------------------
-
-export const TOPIC_CODES: Record<string, Topic> = {
-  ref: 'refactoring', log: 'logic', err: 'errors', api: 'api-naming', sec: 'security',
-  perf: 'performance', test: 'testing', fund: 'fundamentals',
-};
-export const KIND_CODES: Record<string, Kind> = { s: 'smell', b: 'bug', c: 'clean' };
-export const LENGTH_CODES: Record<string, 'short' | 'medium' | 'long'> = { S: 'short', M: 'medium', L: 'long' };
-export const DOMAIN_CODES: Record<string, (typeof PLAN_DOMAINS)[number]> = {
-  bill: 'billing-invoices', ship: 'shipping', auth: 'auth-sessions', notif: 'notifications', search: 'search',
-  inv: 'inventory', sched: 'scheduling-calendars', file: 'file-import-export', flags: 'feature-flags',
-  rate: 'rate-limiting', analytics: 'analytics-events', settings: 'user-settings', chat: 'chat',
-  pay: 'payments-webhooks', cache: 'caching', jobs: 'job-queues', report: 'reporting', cms: 'cms-content',
-  geo: 'geolocation', iot: 'iot-telemetry',
-};
-export const REFACTORING_CODES: Record<string, string> = {
-  EF: 'Extract Function', IF: 'Inline Function', EV: 'Extract Variable', RN: 'Rename',
-  IPO: 'Introduce Parameter Object', RPO: 'Replace Primitive with Object',
-  RCP: 'Replace Conditional with Polymorphism', RCL: 'Replace Conditional with Lookup Table',
-  DC: 'Decompose Conditional', GC: 'Replace Nested Conditional with Guard Clauses',
-  RFA: 'Remove Flag Argument', SP: 'Split Phase', MF: 'Move Function', CFC: 'Combine Functions into Class',
-  ENV: 'Encapsulate Variable', RLP: 'Replace Loop with Pipeline', SQM: 'Separate Query from Modifier',
-  RML: 'Replace Magic Literal', IDU: 'Introduce Discriminated Union', LSU: 'Lift State Up',
-  ECH: 'Extract Custom Hook', DIS: 'Derive Instead of Sync',
-};
+/** Frozen gold slots live in plan/gold.yaml (their snippets are written). */
+export const GOLD_FILE = 'plan/gold.yaml';
 
 export const LEVEL_LIST: Level[] = ['junior', 'mid', 'senior'];

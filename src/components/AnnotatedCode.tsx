@@ -1,15 +1,15 @@
 // The annotated copy shown on the Review tab after reveal: the same code, rendered a second time,
 // with GitHub-style thread cards under the last line each comment references.
 import { useMemo, useState } from 'react';
-import { lineRange, SEVERITY_LABEL, SEVERITY_TONE, TAB_SIZE } from '../lib/labels';
+import { SEVERITY_LABEL, SEVERITY_TONE, TAB_SIZE } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
 import type { Lang, ReviewComment } from '../types';
-import { indentColumns, useWrap } from './CodeView';
+import { LineContent, useWrap } from './CodeView';
 import { Html, Pill, Switch } from './ui';
 
 const CONTEXT = 2;
-/** In "Comments only", a range longer than this shows its first and last lines with the middle elided. */
-const LONG_RANGE = 12;
+/** A hidden stretch shorter than this is not worth a "hidden" row: the lines are simply shown. */
+const MIN_GAP = 3;
 
 export type ReviewItem =
   | { type: 'line'; n: number }
@@ -21,25 +21,61 @@ export function sortComments(review: ReviewComment[]): ReviewComment[] {
   return [...review].sort((a, b) => a.end - b.end || a.start - b.start);
 }
 
+export const isWholeFile = (c: ReviewComment, total: number) => c.start <= 1 && c.end >= total;
+
+/**
+ * A comment about the whole file, or about more than half of it, says nothing about *where* to
+ * look. Such ranges are not tinted and do not count as "commented lines" for the Comments only
+ * view; the thread card is still shown, anchored under its last line.
+ */
+export const isBroad = (c: ReviewComment, total: number) => isWholeFile(c, total) || c.end - c.start + 1 > total / 2;
+
+export function rangeLabel(c: ReviewComment, total: number): string {
+  if (isWholeFile(c, total)) return 'Whole file';
+  return c.start === c.end ? `Line ${c.start}` : `Lines ${c.start}–${c.end}`;
+}
+
+/** Lines kept by "Comments only": every commented range in full, plus two lines of context. */
 export function visibleLines(review: ReviewComment[], total: number): Set<number> {
   const keep = new Set<number>();
   const add = (from: number, to: number) => {
     for (let n = Math.max(1, from); n <= Math.min(total, to); n++) keep.add(n);
   };
   for (const c of review) {
-    if (c.end - c.start + 1 <= LONG_RANGE) add(c.start - CONTEXT, c.end + CONTEXT);
-    else {
-      add(c.start - CONTEXT, c.start + CONTEXT);
-      add(c.end - CONTEXT, c.end + CONTEXT);
+    if (isBroad(c, total)) add(c.end - CONTEXT, c.end + CONTEXT); // just the anchor for the card
+    else add(c.start - CONTEXT, c.end + CONTEXT);
+  }
+  // Never collapse a stretch shorter than MIN_GAP lines.
+  let gapStart = 0;
+  for (let n = 1; n <= total + 1; n++) {
+    const hidden = n <= total && !keep.has(n);
+    if (hidden && !gapStart) gapStart = n;
+    if (!hidden && gapStart) {
+      if (n - gapStart < MIN_GAP) add(gapStart, n - 1);
+      gapStart = 0;
     }
   }
   return keep;
 }
 
-/** Interleaves code lines, elided gaps and thread cards (each directly under its last line). */
-export function buildReviewItems(review: ReviewComment[], total: number, commentsOnly: boolean): ReviewItem[] {
+/**
+ * Interleaves code lines, collapsed gaps and thread cards (each directly under its last line).
+ * `expanded` holds the first line of every gap the learner has opened.
+ */
+export function buildReviewItems(review: ReviewComment[], total: number, commentsOnly: boolean, expanded: ReadonlySet<number> = new Set()): ReviewItem[] {
   const sorted = sortComments(review);
   const keep = commentsOnly ? visibleLines(sorted, total) : null;
+  const gapOf = new Map<number, number>(); // line → first line of the gap it belongs to
+  if (keep) {
+    let start = 0;
+    for (let n = 1; n <= total; n++) {
+      if (keep.has(n)) start = 0;
+      else {
+        if (!start) start = n;
+        gapOf.set(n, start);
+      }
+    }
+  }
   const items: ReviewItem[] = [];
   let gapStart = 0;
   const closeGap = (before: number) => {
@@ -47,7 +83,8 @@ export function buildReviewItems(review: ReviewComment[], total: number, comment
     gapStart = 0;
   };
   for (let n = 1; n <= total; n++) {
-    if (keep && !keep.has(n)) {
+    const gap = gapOf.get(n);
+    if (gap !== undefined && !expanded.has(gap)) {
       if (!gapStart) gapStart = n;
       continue;
     }
@@ -61,10 +98,11 @@ export function buildReviewItems(review: ReviewComment[], total: number, comment
   return items;
 }
 
-/** For each line, the index of the narrowest comment covering it (drives the gutter marker tone). */
-function narrowestCover(sorted: ReviewComment[], total: number): (number | undefined)[] {
+/** For each line, the index of the narrowest focused (not broad) comment covering it. */
+export function narrowestCover(sorted: ReviewComment[], total: number): (number | undefined)[] {
   const cover: (number | undefined)[] = new Array<number | undefined>(total + 1).fill(undefined);
   sorted.forEach((c, i) => {
+    if (isBroad(c, total)) return;
     for (let n = Math.max(1, c.start); n <= Math.min(total, c.end); n++) {
       const cur = cover[n];
       const curSpan = cur === undefined ? Infinity : sorted[cur]!.end - sorted[cur]!.start;
@@ -74,29 +112,37 @@ function narrowestCover(sorted: ReviewComment[], total: number): (number | undef
   return cover;
 }
 
-export function AnnotatedCode({ html, source, lang, review }: { html: string[]; source: string; lang: Lang; review: ReviewComment[] }) {
+export function AnnotatedCode({ html, lang, review }: { html: string[]; lang: Lang; review: ReviewComment[] }) {
   const prefs = usePrefs();
   const wrap = useWrap();
   const [commentsOnly, setCommentsOnly] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   const [active, setActive] = useState<number | null>(null);
   const tabSize = TAB_SIZE[lang];
   const total = html.length;
   const sorted = useMemo(() => sortComments(review), [review]);
-  const items = useMemo(() => buildReviewItems(sorted, total, commentsOnly), [sorted, total, commentsOnly]);
+  const items = useMemo(() => buildReviewItems(sorted, total, commentsOnly, expanded), [sorted, total, commentsOnly, expanded]);
   const cover = useMemo(() => narrowestCover(sorted, total), [sorted, total]);
-  const indents = useMemo(() => indentColumns(source, tabSize), [source, tabSize]);
   const activeComment = active === null ? undefined : sorted[active];
 
   return (
     <div className="review">
       <div className="review-bar">
         <p className="review-count">
+          <span className="review-caption">Annotated copy</span>
           {sorted.length} review {sorted.length === 1 ? 'comment' : 'comments'}
         </p>
-        <Switch checked={commentsOnly} onChange={setCommentsOnly} label="Comments only" />
+        <Switch
+          checked={commentsOnly}
+          onChange={(v) => {
+            setCommentsOnly(v);
+            setExpanded(new Set());
+          }}
+          label="Comments only"
+        />
       </div>
       <div
-        className={`code-scroll code-annotated tok${wrap ? ' is-wrap' : ''}`}
+        className={`code-scroll code-annotated${wrap ? ' is-wrap' : ''}`}
         style={{ ['--code-fs' as string]: `${prefs.fontSize}px`, tabSize }}
         role="region"
         aria-label="Annotated copy of the code with review comments"
@@ -108,9 +154,9 @@ export function AnnotatedCode({ html, source, lang, review }: { html: string[]; 
               const count = item.to - item.from + 1;
               return (
                 <div key={`gap-${item.from}`} className="code-gap">
-                  <span className="code-gap-text">
-                    {count === 1 ? `Line ${item.from} hidden` : `Lines ${item.from}–${item.to} hidden`}
-                  </span>
+                  <button type="button" className="code-gap-btn" onClick={() => setExpanded((prev) => new Set(prev).add(item.from))}>
+                    Show lines {item.from}–{item.to} <span className="code-gap-count">({count} hidden)</span>
+                  </button>
                 </div>
               );
             }
@@ -122,13 +168,13 @@ export function AnnotatedCode({ html, source, lang, review }: { html: string[]; 
               return (
                 <div key={`l-${item.n}`} className={`cl${tone ? ` is-tint mark-${tone}` : ''}${inActive ? ' is-active' : ''}`}>
                   <span className="ln">{item.n}</span>
-                  <span className="lc" style={{ ['--ind' as string]: indents[item.n - 1] ?? 0 }} dangerouslySetInnerHTML={{ __html: html[item.n - 1] ?? '' }} />
+                  <LineContent html={html[item.n - 1] ?? ''} />
                 </div>
               );
             }
             const { comment, index } = item;
             const tone = SEVERITY_TONE[comment.severity];
-            const where = lineRange(comment.start, comment.end);
+            const where = rangeLabel(comment, total);
             return (
               <div key={`t-${index}`} className="thread-slot">
                 <article className={`thread thread-${tone}`} aria-label={`${SEVERITY_LABEL[comment.severity]} comment, ${where.toLowerCase()}`}>

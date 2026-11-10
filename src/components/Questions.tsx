@@ -1,7 +1,7 @@
 // Questions before reveal (answer and lock in; no correctness shown) and results after reveal.
 import { useEffect, useId, useRef } from 'react';
-import { formatLines, isShortValue } from '../lib/questions';
-import type { AnswerRecord } from '../progress/types';
+import { checkAnswer, formatLines, MAX_LINE_PICKS } from '../lib/questions';
+import { isAnswered, type AnswerRecord } from '../progress/types';
 import type { Question } from '../types';
 import { Html, Icon, Pill } from './ui';
 
@@ -43,9 +43,9 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
   }, [onClose]);
 
   if (!q) return null;
-  const locked = answers[q.id] !== undefined;
+  const locked = isAnswered(answers[q.id]);
   const draft = draftOf(q);
-  const lockedCount = questions.filter((x) => answers[x.id] !== undefined).length;
+  const lockedCount = questions.filter((x) => isAnswered(answers[x.id])).length;
 
   return (
     <section className={`qpanel qpanel-${variant}`} role="dialog" aria-modal="false" aria-labelledby={`${uid}-title`}>
@@ -63,9 +63,9 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
       {questions.length > 1 && (
         <div className="qsteps" role="group" aria-label="Choose a question">
           {questions.map((x, i) => (
-            <button key={x.id} type="button" className="qstep" aria-pressed={i === active} aria-label={`Question ${i + 1}${answers[x.id] ? ', locked in' : ''}`} onClick={() => onActive(i)}>
+            <button key={x.id} type="button" className="qstep" aria-pressed={i === active} aria-label={`Question ${i + 1}${isAnswered(answers[x.id]) ? ', locked in' : ''}`} onClick={() => onActive(i)}>
               {i + 1}
-              {answers[x.id] && <Icon name="check" />}
+              {isAnswered(answers[x.id]) && <Icon name="check" />}
             </button>
           ))}
         </div>
@@ -95,9 +95,11 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
         )}
         {q.type === 'line' && (
           <div className="qline">
-            <p className="qhint">{locked ? 'Your lines are marked in the code.' : 'Tap one or more lines in the code. Tap a line again to remove it.'}</p>
+            <p className="qhint">{locked ? 'Your lines are marked in the code.' : `Tap lines in the code. Pick up to ${MAX_LINE_PICKS} lines; tap a line again to remove it.`}</p>
             <p className="qline-picked" aria-live="polite">
-              {Array.isArray(draft) && draft.length > 0 ? `Selected: line ${formatLines(draft as number[])}` : 'No lines selected yet.'}
+              {Array.isArray(draft) && draft.length > 0
+                ? `Selected: line ${formatLines(draft as number[])}${draft.length >= MAX_LINE_PICKS ? ` (${MAX_LINE_PICKS} of ${MAX_LINE_PICKS}, the most you can pick)` : ''}`
+                : 'No lines selected yet.'}
             </p>
             {!locked && Array.isArray(draft) && draft.length > 0 && (
               <button type="button" className="btn btn-quiet" onClick={() => onDraft(q, [])}>
@@ -143,7 +145,7 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
 // ---------- results (after reveal) ----------
 
 function describeAnswer(q: Question, a: AnswerRecord | undefined) {
-  if (!a) return null;
+  if (!isAnswered(a)) return null;
   if (q.type === 'mcq') {
     const opt = typeof a.value === 'number' ? q.options[a.value] : undefined;
     return opt ? <Html html={opt} /> : null;
@@ -162,7 +164,7 @@ function describeAnswer(q: Question, a: AnswerRecord | undefined) {
     );
   }
   if (q.type === 'line') return <>Line {formatLines(Array.isArray(a.value) ? (a.value as number[]) : [])}</>;
-  return <>{isShortValue(a.value) ? a.value.text : ''}</>;
+  return <>{typeof a.value === 'string' ? a.value : ''}</>;
 }
 
 function correctAnswer(q: Question) {
@@ -189,13 +191,16 @@ export function QuestionResults({ questions, answers, onGrade }: { questions: Qu
       <h3 className="section-label">Question results</h3>
       <ol className="results-list">
         {questions.map((q, i) => {
-          const a = answers[q.id];
-          const ungradedShort = q.type === 'short' && a !== undefined && isShortValue(a.value) && !a.value.graded;
+          const stored = answers[q.id];
+          const a = isAnswered(stored) ? stored : undefined;
+          // Verdicts are stored at reveal; an answer synced in from another device may not have one yet.
+          const correct = a ? (a.correct ?? checkAnswer(q, a.value)) : undefined;
+          const ungradedShort = a !== undefined && correct === undefined;
           return (
             <li key={q.id} className="result">
               <div className="result-head">
                 <span className="result-n">Q{i + 1}</span>
-                {!a ? <Pill tone="grey">Skipped</Pill> : ungradedShort ? <Pill tone="blue">Grade yourself</Pill> : a.correct ? <Pill tone="green">Correct</Pill> : <Pill tone="red">Missed</Pill>}
+                {!a ? <Pill tone="grey">Skipped</Pill> : ungradedShort ? <Pill tone="blue">Grade yourself</Pill> : correct ? <Pill tone="green">Correct</Pill> : <Pill tone="red">Missed</Pill>}
               </div>
               <p className="result-prompt">
                 <Html html={q.prompt} />
@@ -212,10 +217,10 @@ export function QuestionResults({ questions, answers, onGrade }: { questions: Qu
               </dl>
               {q.type === 'short' && a && (
                 <div className="result-grade" role="group" aria-label={`Grade your answer to question ${i + 1}`}>
-                  <button type="button" className="btn" aria-pressed={!ungradedShort && a.correct} onClick={() => onGrade(q, true)}>
+                  <button type="button" className="btn" aria-pressed={correct === true} onClick={() => onGrade(q, true)}>
                     I had it
                   </button>
-                  <button type="button" className="btn" aria-pressed={!ungradedShort && !a.correct} onClick={() => onGrade(q, false)}>
+                  <button type="button" className="btn" aria-pressed={correct === false} onClick={() => onGrade(q, false)}>
                     I missed it
                   </button>
                 </div>

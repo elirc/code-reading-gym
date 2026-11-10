@@ -11,6 +11,7 @@ import { Pill, Tabs, tabPanelProps } from './ui';
 import { Writeup } from './Writeup';
 
 export type RevealTab = 'review' | 'writeup';
+export const VERDICT_HEADING_ID = 'verdict-heading';
 
 function Verdict({ snippet, progress, focusOnMount }: { snippet: Snippet; progress: SnippetProgress | undefined; focusOnMount: boolean }) {
   const ref = useRef<HTMLHeadingElement>(null);
@@ -18,14 +19,14 @@ function Verdict({ snippet, progress, focusOnMount }: { snippet: Snippet; progre
     if (focusOnMount) ref.current?.focus();
   }, [focusOnMount]);
   const s = score(progress);
-  const answered = Object.keys(progress?.answers ?? {}).length;
+  const answered = s.answered;
   return (
     <section className="verdict" aria-label="Verdict">
       <div className="verdict-top">
         <Pill tone={KIND_TONE[snippet.kind]}>{KIND_LABEL[snippet.kind]}</Pill>
         <span className="verdict-topic">{TOPIC_LABEL[snippet.topic]}</span>
       </div>
-      <h2 ref={ref} tabIndex={-1} className="verdict-headline">
+      <h2 ref={ref} id={VERDICT_HEADING_ID} tabIndex={-1} className="verdict-headline">
         {snippet.headline}
       </h2>
       {snippet.tags.length > 0 && (
@@ -72,10 +73,54 @@ function Verdict({ snippet, progress, focusOnMount }: { snippet: Snippet; progre
   );
 }
 
-function NoteField({ value, onSave }: { value: string; onSave: (note: string) => void }) {
+const NOTE_DEBOUNCE_MS = 400;
+
+/**
+ * Free-text note. Saved on change (debounced), and flushed when the field unmounts, loses focus, or
+ * the page is hidden or closed, so a note is never lost to a reload or a tab switch.
+ */
+export function NoteField({ value, onSave }: { value: string; onSave: (note: string) => void }) {
   const id = useId();
   const [text, setText] = useState(value);
   const [saved, setSaved] = useState(false);
+  const latest = useRef({ text: value, stored: value, onSave });
+  latest.current.onSave = onSave;
+  latest.current.stored = value;
+  const timer = useRef<number | null>(null);
+
+  // A newer note arriving from another tab or device replaces the field unless the learner is mid-edit.
+  useEffect(() => {
+    if (timer.current === null && value !== latest.current.text) {
+      latest.current.text = value;
+      setText(value);
+    }
+  }, [value]);
+
+  const flush = useRef(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const { text: t, stored, onSave: save } = latest.current;
+    if (t !== stored) {
+      save(t);
+      setSaved(true);
+    }
+  }).current;
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHide);
+      flush(); // unmount: tab switch, navigation
+    };
+  }, [flush]);
+
   return (
     <section className="note">
       <label htmlFor={id} className="section-label">
@@ -87,15 +132,13 @@ function NoteField({ value, onSave }: { value: string; onSave: (note: string) =>
         value={text}
         placeholder="What will you look for next time?"
         onChange={(e) => {
+          latest.current.text = e.target.value;
           setText(e.target.value);
           setSaved(false);
+          if (timer.current !== null) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(flush, NOTE_DEBOUNCE_MS);
         }}
-        onBlur={() => {
-          if (text !== value) {
-            onSave(text);
-            setSaved(true);
-          }
-        }}
+        onBlur={flush}
       />
       <p className="note-status" role="status">
         {saved ? 'Note saved.' : ''}
@@ -121,7 +164,7 @@ export function RevealPanel({ snippet, progress, tab, onTab, onGrade, onNote, fo
       {tab === 'review' ? (
         <>
           <QuestionResults questions={snippet.questions} answers={progress?.answers ?? {}} onGrade={onGrade} />
-          <AnnotatedCode html={snippet.code.html} source={snippet.code.source} lang={snippet.lang} review={snippet.review} />
+          <AnnotatedCode html={snippet.code.html} lang={snippet.lang} review={snippet.review} />
         </>
       ) : (
         <Writeup snippet={snippet} />

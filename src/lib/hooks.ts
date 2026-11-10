@@ -1,6 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-export const DESKTOP_QUERY = '(min-width: 768px)';
+/** Two panes and the side panel need real width: below this the tabbed layout is used. */
+export const DESKTOP_QUERY = '(min-width: 1024px)';
+/** Below this, wrapping is on by default. */
+export const NARROW_QUERY = '(max-width: 767px)';
 
 function mql(query: string): MediaQueryList | null {
   try {
@@ -23,6 +26,7 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export const useIsDesktop = () => useMediaQuery(DESKTOP_QUERY);
+export const useIsNarrow = () => useMediaQuery(NARROW_QUERY);
 
 /** True while focus is somewhere the learner is typing, so single-key shortcuts must stay quiet. */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -47,7 +51,9 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (isTypingTarget(e.target)) return;
-      const handler = ref.current[e.key];
+      // Letters match with Shift held or Caps Lock on.
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const handler = ref.current[key];
       if (!handler) return;
       e.preventDefault();
       handler();

@@ -1,0 +1,726 @@
+# Council review 1 (review/council/plan-a.md and plan-b.md) applied to plan/slots.yaml.
+# Apply with: tsx scripts/plan-patch.ts plan/patches/council-1.yaml  (already applied; kept as a record).
+# Sections: python, typescript, react, node. Length-only and flavor-only entries implement the
+# "length must not predict kind" swaps and the js/ts clean rebalancing.
+
+# ------------------------------------------------------------------ python / junior
+py-junior-003: { length: short }
+py-junior-014: { length: medium }
+py-junior-010: { length: medium }
+py-junior-008:
+  refactorings: [Remove Dead Code, Inline Function]
+  brief: >-
+    Stock-level module with branches after an unconditional return, a private _parse_legacy_sku helper that nothing in the file calls and one-line wrappers around dict.get
+py-junior-021:
+  length: long
+  brief: >-
+    Session module with create, refresh and validate functions; the remember-me branch of validate compares expiry the wrong way round, accepting expired long-lived sessions and rejecting fresh ones
+py-junior-028: { length: medium }
+py-junior-032:
+  brief: >-
+    Digest builder in named parts, grouping by project, per-user quiet rules, subject and body builders and plain-text rendering, each filtering with comprehensions and returning early on empty input
+py-junior-033:
+  brief: >-
+    Report header's week-number helper, where week 1 is defined as 1 to 7 January, divides the day of the year by 7 and stops there, so those seven days are labelled week 0
+py-junior-035:
+  primary: [fresh-inner-list-per-row]
+  brief: >-
+    Seating grid built with [[None] * 7 for _ in range(5)]; looks like the shared-row bug, but the comprehension builds a fresh inner list for every row
+py-junior-036:
+  brief: >-
+    Telemetry export CLI whose single main() indexes sys.argv by hand, reads the CSV, converts units, flags outliers, averages per device and writes the summary file
+py-junior-038:
+  length: long
+  brief: >-
+    Import script with reader, row parser and summary functions wraps row parsing in except Exception to skip bad rows, which also hides the KeyError from a renamed column and imports nothing
+py-junior-040:
+  refactorings: [Replace Nested Conditional with Guard Clauses, Decompose Conditional]
+  brief: >-
+    Webhook handler nests signature, event-type, duplicate, amount and currency checks six levels deep, the innermost guarded by a five-clause boolean condition
+py-junior-041:
+  brief: >-
+    Attachment reader takes its root directory as a parameter and checks containment by testing that the joined path string starts with the root, so a sibling folder such as files-private passes
+py-junior-044: { length: short }
+py-junior-045: { refactorings: [Narrow Exception] }
+py-junior-049:
+  refactorings: [Replace Magic Literal, Extract Variable]
+  brief: >-
+    Parcel surcharge rule is one long boolean expression comparing weight and girth against bare 22.5, 150 and 274, followed by unexplained fees of 4.75 and 18
+py-junior-050: { length: medium }
+py-junior-052:
+  refactorings: [Remove Dead Code]
+  brief: >-
+    Chat formatter module keeps a commented-out emoji parser, a DEBUG constant that is always False guarding two branches and two private helpers nothing in the file calls
+py-junior-062:
+  domain: notifications
+  primary: [timezone-date-math]
+  brief: >-
+    Reminder due check compares the stored UTC due time with the user's local wall-clock time, passed in as now, as if both were UTC, so users east of UTC are reminded hours early
+py-junior-066:
+  length: medium
+  primary: [pydantic-model-with-field-constraints]
+  brief: >-
+    Invoice line as a pydantic model with constrained quantity and price fields and a computed total, so invalid lines fail at construction and no caller recomputes the total
+py-junior-067:
+  length: long
+  brief: >-
+    Login service module with lookup, lockout counting and audit helpers; on a failed attempt it writes the submitted username and password to the debug log
+
+# ------------------------------------------------------------------ python / mid
+py-mid-003:
+  brief: >-
+    Stock transfer's debit helper commits its own sqlite3 statement; the destination check then raises on an unknown warehouse, leaving the deduction committed and nothing credited
+py-mid-011:
+  brief: >-
+    SQLAlchemy order report loops over orders and lazily loads each customer and its line items, issuing queries per row; observable by counting statements through an engine event listener
+py-mid-013:
+  length: long
+  brief: >-
+    Recurring-meeting module with rule parsing and occurrence generation adds seven days in UTC, so a 09:00 local meeting moves to 10:00 once daylight saving changes (zoneinfo, fixed dates)
+py-mid-016:
+  brief: >-
+    Typing-indicator debouncer starts a new delayed task per keystroke without cancelling the previous one, so an old timer clears a newer typing state; the delay is injected so the test decides which timer fires first
+py-mid-018:
+  refactorings: [Narrow Exception]
+  brief: >-
+    Queue worker wraps fetch, handle and ack in one bare except that logs "failed" and carries on, so a broker outage, a handler bug and a failed ack all look alike in the log
+py-mid-023:
+  brief: >-
+    Default rules template is built by a functools.cache'd function, so every environment receives the same dict and a segment appended for one environment appears in all of them
+py-mid-024: { length: medium }
+py-mid-028:
+  typed: true
+  brief: >-
+    Geocoder client retries a rate-limited request five times in a tight loop without calling its injected sleep, spending every attempt within a few milliseconds
+py-mid-036:
+  primary: [cli-reports-row-errors-and-exits-nonzero]
+  brief: >-
+    argparse-based import CLI collects per-row validation errors into a report, prints it and exits with status 1, while unexpected exceptions still propagate with a traceback
+py-mid-037: { typed: false }
+py-mid-038:
+  brief: >-
+    Event flusher's flush_once(), run in a loop by a background thread, catches every exception and returns without logging, so one serialization error silently drops each later batch
+py-mid-047:
+  brief: >-
+    Invoice tax line rounds a float product with round(amount * rate, 2); a value of 2.675 comes out as 2.67 where the tax rules require half-up 2.68, because the float sits just below the half
+py-mid-048:
+  brief: >-
+    Duplicate SKU finder tests `sku in seen_list` for every row of the import, going quadratic on large files; observable by counting equality comparisons on the SKU keys
+py-mid-051:
+  brief: >-
+    Rollout helper assigns enabled_flags = [...] inside a function without `global` and returns its length, creating a local, so the module-level list other code reads never changes
+py-mid-059:
+  brief: >-
+    Product class ported from Java keeps get_/is_/has_ accessors plus hand-written equals(), to_string() and compare_to() methods that callers must remember to use in place of ==, str() and sorted()
+py-mid-062:
+  primary: [blocking-event-loop]
+  brief: >-
+    Async ingest endpoint calls the blocking post() of its injected HTTP client inside async def, so no other coroutine runs meanwhile; observable by a ticker task that records no ticks during the call
+py-mid-064: { refactorings: [Inject Dependency] }
+py-mid-066:
+  brief: >-
+    Webhook payload serializer walks values with isinstance ladders over datetime, Decimal, Enum, bytes and dataclasses in its encode, redact and size-estimate functions, each ending in a silent fallback
+py-mid-068:
+  domain: job-queues
+  primary: [sort-comparator]
+  brief: >-
+    Ticket queue orders jobs with sorted(jobs, key=lambda j: j.priority) over the labels "high", "medium" and "low", which sorts alphabetically and runs low-priority jobs before medium ones
+
+# ------------------------------------------------------------------ python / senior
+py-senior-005: { length: medium }
+py-senior-006:
+  brief: >-
+    API token check was `token in VALID_TOKENS` over a list; the setting later became one comma-separated string from the environment, so `in` is now a substring test and any fragment, even empty, authenticates
+py-senior-008:
+  length: medium
+  brief: >-
+    Threaded stock reservation checks availability and then decrements through a small store object without a lock; the test's store holds both threads at a Barrier inside available(), so both read before either writes
+py-senior-009: { length: short }
+py-senior-011:
+  length: long
+  brief: >-
+    Payout worker module with batching, provider client and ledger update retries a timed-out provider POST without an idempotency key, so a slow first attempt that succeeded is paid twice
+py-senior-013:
+  brief: >-
+    Export uploader streams the file in chunks but also appends every chunk to a list so it can hash b"".join(parts) at the end, holding the whole file; observable through the injected hasher receiving one whole-file update
+py-senior-017:
+  brief: >-
+    Reverse-geocode client memoizes results in a module dict keyed by raw float coordinates, which never evicts and almost never hits; observable by the dict's size after many nearby lookups
+py-senior-018:
+  brief: >-
+    Job queue consumer reads a dotted path from each JSON payload, resolves it with importlib.import_module and getattr and calls it, so whoever can enqueue chooses the callable
+py-senior-022:
+  brief: >-
+    Report export pool workers return str(exc) in their result, and the coordinator raises RuntimeError(first_error) after the pool has finished, outside any except block, so the original type and traceback are gone
+py-senior-025:
+  open_ended: true
+  brief: >-
+    Gateway base class declares handlers = {} and registers through a classmethod, so the telemetry and command gateway subclasses silently share one registry; the write-up weighs per-class registries against an explicit registry object
+py-senior-026:
+  brief: >-
+    Two workers can claim the same pending export, because claim() runs a SELECT and then an UPDATE that does not re-check the status; a hook between the two lets the test interleave two sqlite3 connections
+py-senior-027:
+  brief: >-
+    Django-style conversation list view serialises each conversation by querying its last message and unread count separately, two extra queries per row; observable through a query-counting wrapper on the repository
+py-senior-028:
+  brief: >-
+    Archive extractor uses tarfile, validates every member path against the target directory before writing anything, so extraction is all-or-nothing, and passes filter="data" as a second layer
+py-senior-029:
+  open_ended: true
+  brief: >-
+    enqueue(task, args, 3, True, False, None, 60, "default") is a public API that three services call with different positional conventions; the write-up covers migrating the signature without breaking them
+py-senior-035: { length: short }
+py-senior-037:
+  brief: >-
+    Report query API grew a version argument, a tenant_id=None multi-tenant branch, **options passed through four layers and a one-method ReportSource base class, none of which has a second caller or value
+py-senior-038:
+  brief: >-
+    Stock transfer sorts its two warehouse locks by id and later releases them in that same order instead of reversed; looks wrong, but only the acquisition order matters for deadlock
+py-senior-040: { length: medium }
+py-senior-045:
+  brief: >-
+    Module-level SETTINGS object is built once at import; looks like shared global state, but it is a frozen dataclass whose fields are tuples and frozensets, so nothing can mutate it
+py-senior-048:
+  brief: >-
+    asyncio consumer acknowledges each message before its handler task has finished, so a crash mid-handler loses that notification; the handler waits on an asyncio.Event the test controls
+
+# ------------------------------------------------------------------ typescript / junior
+ts-junior-004: { length: short }
+ts-junior-005: { length: medium }
+ts-junior-007: { length: medium }
+ts-junior-009:
+  length: long
+  brief: >-
+    User preferences module with load, validate and deep-merge functions; the merge recurses into any key, so a parsed JSON payload with __proto__ adds properties to every object
+ts-junior-010:
+  brief: >-
+    Search result ranker sorts by score with the comparator (a, b) => (a.score < b.score ? 1 : 0), which never returns a negative number, so results come back in their original order
+ts-junior-012:
+  brief: >-
+    Rollout check is hash % 100 < percent over an unsigned 32-bit hash (>>> 0); looks off by one, but buckets 0 to 99 give nobody at 0 and everyone at 100
+ts-junior-016:
+  refactorings: [Extract Function, Rename, Remove Dead Code]
+  brief: >-
+    Reorder helper where comments narrate cryptic expressions step by step, beside a commented-out older algorithm and an unexported function nothing in the file calls
+ts-junior-027:
+  brief: >-
+    Reply permalinks label each reply with its zero-based array index, so the first reply reads #0 and "jump to reply #3" lands one reply early
+ts-junior-028:
+  primary: [defensive-copy-on-read]
+  brief: >-
+    Limiter returns timestamps.slice() to callers and keeps pushing to its own array; looks like wasted copying, but it is what stops callers mutating limiter state
+ts-junior-033:
+  length: long
+  brief: >-
+    Import module with tokenizer, row mapper and reporter pushes parsed rows inside rows.forEach(async ...) and returns the result array before any callback has finished
+ts-junior-035: { length: medium }
+ts-junior-040:
+  refactorings: [Remove Dead Code, Inline Function]
+  brief: >-
+    Notification utilities file has wrappers such as isNil(x) and toStr(x) that add nothing, plus two unexported functions that nothing in the file calls
+ts-junior-042:
+  brief: >-
+    Cache module whose names are real words that mislead: refresh() deletes the entry, size is a byte count and ttl holds an absolute expiry timestamp
+ts-junior-044:
+  brief: >-
+    Batch uploader skips a reading whose store write throws and still returns the full batch size as accepted, so the device deletes readings that were never stored
+ts-junior-047:
+  refactorings: [Replace Nested Conditional with Guard Clauses, Decompose Conditional]
+ts-junior-052: { refactorings: [Parse at Boundary] }
+ts-junior-053:
+  brief: >-
+    Next-billing-date helper adds a month with setMonth on dates built with the local constructor, so a subscription started on January 31st 2025 renews on March 3rd
+ts-junior-055:
+  primary: [half-open-interval-with-named-boundaries]
+  brief: >-
+    Refund window check over half-open [start, end) intervals with the boundary cases named in the code: a refund at the exact end instant is rejected and one at the start is accepted
+ts-junior-058:
+  domain: billing-invoices
+  brief: >-
+    Price lookup writes prices.get(sku)!.amount to silence the compiler, so an unknown SKU surfaces as a TypeError deep inside the total calculation instead of a clear error
+ts-junior-059: { length: short }
+ts-junior-060: { length: medium }
+ts-junior-065:
+  primary: [compare-by-normalised-key]
+  brief: >-
+    Tag statistics module built on value equality done right: it normalises tags once, compares by the normalised key and documents why === on the tag objects would not work
+ts-junior-066:
+  refactorings: [Remove Dead Code]
+  brief: >-
+    Payment status mapper keeps a case for a retired provider that the union no longer allows, a default branch after exhaustive returns and a private helper with no caller
+ts-junior-068:
+  brief: >-
+    Discount module with the function under test, a case type, a runner that reports failures and a dozen ordinary carts, but no empty cart or 100% coupon, so a version that divides by zero passes
+ts-junior-070:
+  primary: [any leaking across boundaries]
+  refactorings: [Parse at Boundary]
+  brief: >-
+    Notification payload parser returns any, so callers read payload.user.email unchecked and a renamed field would fail only at runtime
+
+# ------------------------------------------------------------------ typescript / mid
+ts-mid-009:
+  brief: >-
+    Log redaction utility matches header names by exact case, so a lowercase "authorization" header is written to the log in full
+ts-mid-012:
+  brief: >-
+    Generic retry helper loops straight into the next attempt up to maxAttempts without calling its injected sleep, hammering a struggling dependency
+ts-mid-013: { refactorings: [Parse at Boundary] }
+ts-mid-018:
+  brief: >-
+    Debounce utility never resets its timer id after firing, so the next call runs clearTimeout on a stale id; looks like a bug, but clearing a finished timer is harmless
+ts-mid-027:
+  brief: >-
+    includeArchived is accepted by search() and threaded unchanged through three internal helpers, each of which branches on it again
+ts-mid-028:
+  brief: >-
+    Dispatcher maps recipients to send() promises and neither awaits nor collects them, so failures vanish; the test's fake send returns an already-handled rejection and asserts on the failed recipients dispatch reports
+ts-mid-030:
+  brief: >-
+    Typeahead controller awaits each fetch and assigns its result unconditionally, so a slow response for "re" overwrites the results for "react"; the test resolves controlled promises out of order
+ts-mid-034:
+  primary: [one-shared-sequence-on-purpose]
+  brief: >-
+    createSequence is called once at module level and the returned function is shared by two queues on purpose; looks like the shared-counter bug, but ids must be unique across both queues
+ts-mid-038:
+  brief: >-
+    Payment retry loop runs while attempt <= maxAttempts starting from zero, where maxAttempts is documented as the total number of charge attempts, so it charges once more than allowed
+ts-mid-046:
+  brief: >-
+    Markdown render cache keeps every rendered revision in a Map keyed by content hash and never deletes an entry; observable by its size after many revisions of one page
+ts-mid-047:
+  brief: >-
+    ExportJob carries resumeOffset, lastChunkChecksum and retryAfter, meaningful only while a resumed upload is in flight and null otherwise, with a null check in every method
+ts-mid-050: { refactorings: [Parse at Boundary] }
+ts-mid-051:
+  brief: >-
+    Split-bill helper rounds each share with Math.round(total / n * 100) / 100, so 10.00 split three ways adds up to 9.99; the cure is integer cents with the remainder allocated
+ts-mid-052: { refactorings: [Parse at Boundary] }
+ts-mid-055: { refactorings: [Inject Dependency] }
+ts-mid-056:
+  brief: >-
+    Per-device smoother loops over a Map<string, number[]> with for...in, which visits no entries, so the function returns an empty result for every input
+ts-mid-062:
+  domain: notifications
+  primary: [missing-output-escaping]
+  brief: >-
+    Email template renderer interpolates the recipient's display name into its HTML string unescaped, so a name containing a tag lands in the markup verbatim
+ts-mid-064:
+  brief: >-
+    Order enricher awaits repository.getCustomer(id) inside a for loop, once per order, although the repository offers a batched getCustomers; observable by counting calls on a fake repository
+ts-mid-071:
+  brief: >-
+    Window pruning keeps timestamps with t >= now - windowMs, although the documented contract says a request stops counting once it is windowMs old
+
+# ------------------------------------------------------------------ typescript / senior
+ts-senior-003:
+  brief: >-
+    Async token bucket reads the stored count, awaits the injected store, then writes count minus one, so concurrent acquires spend the same token; the test starts two acquires before resolving the store's promises
+ts-senior-008:
+  brief: >-
+    Order allocation reserves stock in three warehouses with Promise.all; when one reservation rejects, the two that succeeded are never released
+ts-senior-010: { refactorings: [Parse at Boundary] }
+ts-senior-015:
+  brief: >-
+    Telemetry batcher starts flush() from an injected scheduler without awaiting or catching it, so a rejected upload is dropped; the test's scheduler handles the returned promise and asserts the batch is gone with no error callback
+ts-senior-020:
+  brief: >-
+    Per-tenant geohash cache gives each tenant a bounded LRU, but the outer Map of tenants never drops an entry, so short-lived tenants accumulate; observable by the outer size after many tenants
+ts-senior-023:
+  brief: >-
+    NotificationService forwards to ChannelRouter for nine of its ten methods; the tenth adds real quiet-hours logic, so the question is which layer should own that rule before the rest is inlined
+ts-senior-027:
+  brief: >-
+    Session stitcher re-sorts the whole event buffer with the caller's comparator after every appended event; observable by counting comparator calls on a long session, fixed by sorting once
+ts-senior-029:
+  length: long
+  brief: >-
+    Cache module with loader registry, TTL bookkeeping and a stampede guard that records the in-flight promise only after awaiting the loader's setup step; with controlled promises, concurrent callers in that gap each start a load
+ts-senior-031:
+  brief: >-
+    Import reader obtains a handle from an injected open() and returns early on a validation error without calling close(), leaking one handle per rejected file; the test counts closes
+ts-senior-032:
+  brief: >-
+    Message sync applies server patches as their promises resolve instead of by sequence number, so a late older patch overwrites a newer edit; the test resolves controlled promises out of order
+ts-senior-033: { length: medium }
+ts-senior-034:
+  brief: >-
+    bucket.remaining is a getter that refills from the clock and persists the new level before returning, so logging or comparing it twice changes limiter state; split into an explicit refill() and a pure read
+ts-senior-036: { refactorings: [Parse at Boundary] }
+ts-senior-040:
+  brief: >-
+    Query scorer calls the injected compileMatcher(terms) once per document, ten thousand times per query, instead of once per query; observable by call count
+ts-senior-041:
+  brief: >-
+    Template renderer accepts a locale chain, a versioned template id and an async loader interface, though every caller passes 'en', version 1 and the in-memory loader; the write-up weighs deleting against keeping the one seam tests use
+ts-senior-043:
+  brief: >-
+    Percentage class allows construction only through static factories; looks like needless ceremony, but that is the one place the 0 to 100 range is enforced
+ts-senior-044:
+  brief: >-
+    Exported fixture computes "next Monday" as today plus (8 - day) % 7 days, which is today when the suite runs on a Monday, while the recurrence cases assume a strictly future date
+ts-senior-047:
+  brief: >-
+    calendarEngine.ts exports about fifteen functions spanning recurrence expansion, timezone conversion, conflict detection, ICS serialisation and reminders
+
+# ------------------------------------------------------------------ react / junior
+react-junior-004: { length: medium }
+react-junior-005:
+  length: long
+  brief: >-
+    Settings form with several sections; its save handler does const ok = validate(values); if (!ok) return; without await, so the early return never fires and invalid settings are always saved
+react-junior-018:
+  refactorings: [Replace Index Key with Stable Key]
+  brief: >-
+    Append-only list of bare message strings renders rows with key={index} and per-row draft state; fine today, fragile once rows can be removed, until each message is given an id at append
+react-junior-019:
+  brief: >-
+    Live gauge subscribes once with empty deps and reads its threshold from a ref that a dependency-free effect refreshes; looks like a stale closure, but the ref always holds the latest value
+react-junior-024:
+  brief: >-
+    Location hook takes its geolocation source as an argument and returns null both while loading and after permission is denied, so the map component shows its spinner forever
+react-junior-026: { length: medium }
+react-junior-028:
+  brief: >-
+    Job list keeps the selected job objects in state and checks selected.includes(job); after the next poll returns fresh objects every checkbox clears, although the same ids are selected
+react-junior-031:
+  brief: >-
+    Device panel's effect calls an async load function with no catch, so a failed request leaves the spinner up forever; the test asserts that no error message ever replaces it
+react-junior-033:
+  brief: >-
+    Legacy class SessionTimer with a warning countdown, extend-session and logout paths sets this.timerId, this.warningId and this.lastActivity in only some lifecycle paths; the exercise extracts hooks
+react-junior-034:
+  brief: >-
+    Order summary adds item prices as floats and prints the sum directly, showing 3.3000000000000003 for items priced 1.10 and 2.20
+react-junior-035:
+  length: long
+  brief: >-
+    Alert signup form with channel choices and frequency options has one catch block that shows "Invalid email address" for every error, a network failure included
+react-junior-039:
+  refactorings: [Replace Nested Conditional with Guard Clauses]
+  brief: >-
+    Publish click handler nests its checks for unsaved changes, validation, permission, schedule date and confirmation five levels deep before calling the API
+react-junior-042:
+  refactorings: [Replace Index Key with Stable Key]
+  brief: >-
+    Notification list renders an API array of plain message strings with key={i}; harmless now, wrong on the day someone adds a dismiss button, unless ids are assigned on load
+react-junior-043: { length: short }
+react-junior-049:
+  length: medium
+  brief: >-
+    "Last 7 days" report panel takes data.slice(data.length - 6), showing six days under a seven-day heading
+react-junior-055:
+  brief: >-
+    Test-utilities module for the chat header with a render helper, fixture builders and several expectations, one of which expects "Good morning" and holds only when the suite runs before noon
+react-junior-059:
+  primary: [Dead Code]
+  refactorings: [Remove Dead Code]
+  brief: >-
+    Checkout summary keeps commented-out JSX for an old coupon box, a prop it destructures and never reads and a handler that is defined but attached to nothing
+react-junior-061:
+  brief: >-
+    Sensor polling hook with bare 5000, 3, 1.5 and 86400000 standing for the interval, retry count, backoff factor and stale cut-off
+react-junior-064:
+  brief: >-
+    Notification click handler passes the link field of the notification payload verbatim to its injected navigate prop, so a crafted notification sends the user to any external site
+react-junior-065:
+  brief: >-
+    Editor toolbar whose names mislead: handleSave only validates, isOpen is true while the toolbar is collapsed and onClose fires on every toggle
+react-junior-072:
+  primary: [timezone-date-math]
+  brief: >-
+    Week view finds the week's Monday by subtracting getDay() - 1 days; on a Sunday getDay() is 0, so it steps forward and shows next week instead
+react-junior-075:
+  primary: [page-count-ceil-and-clamped-page]
+  brief: >-
+    Paged invoice table computes its page count with Math.ceil, clamps the current page when a filter shrinks the list and labels the last partial page's range correctly
+
+# ------------------------------------------------------------------ react / mid
+react-mid-003:
+  brief: >-
+    Chat provider builds a new context value object every render, so each typing-indicator tick re-renders every memoized message row; observable through a render counter in the row
+react-mid-012: { length: medium }
+react-mid-013:
+  length: long
+  brief: >-
+    Device dashboard with six widget types wraps them all in one shared error boundary, so a single widget throwing during render blanks every other widget
+react-mid-021:
+  brief: >-
+    Autocomplete effect fetches on each keystroke with no cancellation, so a slow earlier response overwrites the results for the latest query; the test resolves controlled promises out of order
+react-mid-024:
+  brief: >-
+    Refund dialog fires mutateAsync from a click handler without awaiting or catching it; the test asserts that after a failed refund the dialog stays stuck on submitting with no error shown
+react-mid-029:
+  primary: [Duplicated Code]
+  refactorings: [Extract Custom Hook]
+  brief: >-
+    Login, signup and reset-password forms each carry the same pending, error and submit state plus a session-expiry redirect effect, copied with small drift
+react-mid-031:
+  brief: >-
+    RequireRole guard redirects non-editors from an effect, so the protected editor page still renders once and fires its data request first; the write-up notes the server check is the real control
+react-mid-034: { length: medium }
+react-mid-035:
+  length: long
+  brief: >-
+    Bulk edit table with selection, inline editors and a Cancel button copies the rows with [...rows] and then edits the row objects in place, so Cancel cannot restore values the cache now shares
+react-mid-037:
+  primary: [resource-leak]
+  brief: >-
+    Notification bell's effect subscribes to the push channel whenever the unread count changes and never unsubscribes, so each notification adds a listener and the badge double-counts; observable by listener count on a stub emitter
+react-mid-045:
+  primary: [premature-memoization]
+  brief: >-
+    Report table memoizes its sorted rows with useMemo keyed on rows.length, so editing a cell without changing the row count keeps showing the stale order
+react-mid-051:
+  primary: [per-widget-error-boundary-with-reset]
+  brief: >-
+    Per-widget error boundary class with a fallback, a Try again button that resets it and a reset when the device id changes, wrapping each dashboard widget separately
+react-mid-053: { refactorings: [Inject Dependency] }
+react-mid-065:
+  primary: [react-18-batches-after-await]
+  brief: >-
+    Retry handler awaits the request and then calls setStatus and setAttempts back to back; looks like two renders per retry, but React 18 batches updates after an await too
+react-mid-066:
+  brief: >-
+    Booking form leaves its submit button enabled during the request, so a double click creates two bookings; the test holds the injected createBooking on a controlled promise and counts its calls
+react-mid-068:
+  brief: >-
+    Typing in the search box re-renders the whole results grid, because the query state lives in the page component that also renders the grid; observable through a render counter in the grid rows
+react-mid-072:
+  brief: >-
+    Message history loads older pages from a "Load older" button with offset = messages.length + 1, skipping one message at every page boundary
+
+# ------------------------------------------------------------------ react / senior
+react-senior-005:
+  brief: >-
+    Polling hook refetches the usage endpoint immediately after every failure from an effect, with no delay growth and no attempt cap; observable with fake timers and a call counter
+react-senior-007: { length: medium }
+react-senior-012:
+  length: long
+  brief: >-
+    Dashboard with filter bar and four charts wraps its percentile aggregation in useMemo but depends on an events array a selector rebuilds each render, so every keystroke recomputes; observable by counting calls to the injected aggregate
+react-senior-017:
+  brief: >-
+    Attachment preview hook caches object URLs, created through an injected factory, in a module-level Map and never revokes or evicts them as the user pages through files
+react-senior-019:
+  brief: >-
+    Route guard receives the workspace id as a prop and checks permission once on mount but not when the id changes, revealing another workspace's admin panel until the API refuses
+react-senior-020:
+  length: long
+  brief: >-
+    Article editor's autosave hook, with debounce, dirty tracking and status, lets saves overlap; a slower older response resets the saved revision number, so the next edit is rejected (controlled promises)
+react-senior-021: { length: medium }
+react-senior-023:
+  brief: >-
+    Legacy CalendarView class extends BaseView and overrides half its lifecycle hooks to no-ops while carrying pointer-driven drag, fetch and print logic
+react-senior-024:
+  brief: >-
+    Message renderer uses dangerouslySetInnerHTML; looks like XSS, but its only input is the output of the local sanitizeHtml wrapper, called on the same line at the single render site
+react-senior-029:
+  brief: >-
+    Usage dashboard subscribes every tile to the whole store object, so a single counter tick re-renders all forty tiles; observable through a render counter in the tiles
+react-senior-032:
+  brief: >-
+    createSettingsResource factory takes options for pagination strategy, cache policy, optimistic mode and a transform pipeline, and is instantiated once with every default
+react-senior-033:
+  brief: >-
+    Tree table calls items.find to locate each row's parent inside map during render, going quadratic on five thousand rows; rows expose a counted accessor so the test can bound the lookups
+react-senior-034:
+  brief: >-
+    DispatchBoard component of 260 lines combines pointer and keyboard moves between queues, optimistic updates, websocket messages and permission checks
+react-senior-036:
+  length: long
+  brief: >-
+    Payment page with plan summary, card form and receipt view relies on its error boundary, but the failure is thrown inside a click handler's async callback, which boundaries never see
+react-senior-041:
+  brief: >-
+    Preview page reads returnTo from the query string and passes it to its injected navigate after checking only that the site's domain appears somewhere in the value
+react-senior-043:
+  brief: >-
+    Virtual list with fixed rowHeight and viewportHeight props renders only the rows between two indexes computed from scrollTop plus overscan; looks like rows go missing, but spacer heights keep the scroll position honest
+react-senior-044: { length: medium }
+react-senior-050:
+  brief: >-
+    Token refresh hook lets two components refresh at once; the second call to the injected refresh invalidates the token the first has just stored, logging the user out (controlled promises)
+
+# ------------------------------------------------------------------ node / junior
+node-junior-001:
+  length: long
+  brief: >-
+    Import CLI with argument parsing, CSV reading and a summary report calls the async insertRow inside forEach without awaiting, printing its summary and closing the database before rows land
+node-junior-004: { flavor: ts }
+node-junior-005: { flavor: js, length: short }
+node-junior-007:
+  brief: >-
+    Static asset route /assets/:name joins the uploads directory with req.params.name and serves the file, so an encoded ..%2F segment escapes the directory
+node-junior-009: { refactorings: [Split Phase] }
+node-junior-017: { length: medium }
+node-junior-019: { length: medium }
+node-junior-028: { length: medium }
+node-junior-029: { flavor: ts }
+node-junior-030: { flavor: js }
+node-junior-032:
+  brief: >-
+    Session cookies, password-reset links and email-verification links each re-implement the same random-bytes, hash, expiry-stamp and store sequence in their own service function
+node-junior-034:
+  length: long
+  brief: >-
+    Product search router with listing, filtering and paging routes builds one of its queries with a template literal around req.query.q and runs it against node:sqlite
+node-junior-044: { refactorings: [Encapsulate Variable] }
+node-junior-049:
+  brief: >-
+    Cache script abbreviates every name: getUsrCchEnt, updTtl and exp, which holds a duration in one function and an absolute timestamp in another
+node-junior-051: { flavor: ts }
+node-junior-053: { refactorings: [Replace Callback with Promise] }
+node-junior-054:
+  refactorings: [Remove Dead Code]
+  brief: >-
+    Chat server file keeps a legacy route that is never registered, a feature toggle hard-coded to false and the helper functions only that route called
+node-junior-055:
+  primary: [missing-return-after-response]
+  brief: >-
+    Session middleware answers 401 for a missing session but does not return, so next() still runs the protected handler and a second response is attempted
+node-junior-059:
+  brief: >-
+    Flag module's getFlag() also inserts a default row when the flag is missing, and validateFlags() returns the filtered list, not a boolean
+node-junior-060: { flavor: ts }
+node-junior-065: { flavor: js }
+node-junior-067:
+  domain: user-settings
+  primary: [resource-leak]
+  brief: >-
+    Settings route adds a 'change' listener to the shared config emitter on every request and never removes it, so listeners pile up; observable through listenerCount after a few requests
+node-junior-068: { refactorings: [Replace Primitive with Object] }
+node-junior-070:
+  brief: >-
+    Reading loop re-declares let total = 0 inside the for body, shadowing the outer total, so the printed sum is always 0
+node-junior-075: { flavor: js }
+
+# ------------------------------------------------------------------ node / mid
+node-mid-001: { refactorings: [Replace Callback with Promise] }
+node-mid-002:
+  brief: >-
+    Login handler derives the password hash with pbkdf2Sync inside the request; the test schedules a setImmediate before calling the handler and checks whether it ran before the response was sent
+node-mid-004:
+  brief: >-
+    Chat persistence handler assigns sequence numbers as concurrent inserts resolve instead of in arrival order, scrambling the stored history; the test resolves the insert promises out of order
+node-mid-006: { refactorings: [Replace Pipe with Pipeline] }
+node-mid-007: { refactorings: [Inject Dependency] }
+node-mid-024:
+  brief: >-
+    Webhook route answers 200 and then calls the injected async processEvent without a catch, so a failing event is never recorded; the test's processEvent returns a pre-handled rejection and checks the failure log
+node-mid-027: { refactorings: [Replace Nested Conditional with Guard Clauses, Replace Callback with Promise] }
+node-mid-028:
+  brief: >-
+    Conversation endpoint loops over the message rows and awaits a user lookup for each author, issuing one query per message; observable through a query counter on the fake db
+node-mid-032:
+  brief: >-
+    Scheduler's REST API mixes verbs into its paths, with GET /api/getJobs, GET /api/job/delete/:id and POST /api/jobs2, and its handlers are named after those paths
+node-mid-035:
+  brief: >-
+    Cache refresh retries a failing origin in a loop without calling its injected sleep, spinning until the origin recovers; observable by the attempt count before the first sleep
+node-mid-036:
+  brief: >-
+    exportData(rows, asStream) returns a string when the flag is false and a Readable when it is true, so every caller branches on what it got back
+node-mid-037:
+  brief: >-
+    Worker loop calls processJob(job) without await inside for...of, so every job starts at once despite a concurrency limit of one; observable by the peak number of concurrent handlers on a counting fake
+node-mid-040:
+  primary: [double-modulo-keeps-longitude-positive]
+  brief: >-
+    Longitude normaliser computes ((lng % 360) + 360) % 360; looks like a redundant double modulo, but % keeps the sign of the dividend and negative longitudes need it
+node-mid-046:
+  brief: >-
+    Two concurrent PATCH requests read the same quantity, each subtract their amount and write back, so one decrement is lost; the test holds the injected store's reads on controlled promises
+node-mid-048:
+  brief: >-
+    Authentication, rate limiting and validation as three small middleware functions composed per route, each doing one job and putting validated values on res.locals, never back onto req.query
+node-mid-053: { refactorings: [Inject Dependency] }
+node-mid-056: { refactorings: [Replace Callback with Promise] }
+node-mid-057:
+  brief: >-
+    Two quick PUT /settings requests are handled concurrently and the slower, earlier write lands last, bringing the old theme back; the test resolves the store's promises out of order
+node-mid-058:
+  brief: >-
+    Log export opens the file through an injected openLog(), reads it whole, splits on newlines and filters, though the route returns only the first hundred matches; the test counts bytes consumed after the hundredth
+node-mid-060: { questions: false }
+node-mid-061:
+  brief: >-
+    Device log export gets its write stream from an injected factory and returns early on a validation error without closing it; the test asserts the stream was destroyed
+node-mid-065:
+  refactorings: [Replace Pipe with Pipeline, Narrow Exception]
+  brief: >-
+    CSV import chains .pipe() into a Transform that catches a row parse failure and calls callback() with nothing, so bad rows vanish and the pipeline reports success
+node-mid-069:
+  primary: [hand-wired-pipe-with-error-handlers]
+  trap: true
+  questions: true
+  brief: >-
+    Telemetry archiver joins two streams with .pipe(); looks like the unhandled-error smell, but each stream has an 'error' handler that destroys the other and reports the failure once
+node-mid-070:
+  brief: >-
+    Refund route turns the dollar amount into cents with amount * 100 and no rounding, sending 1998.9999999999998 to the gateway for 19.99
+
+# ------------------------------------------------------------------ node / senior
+node-senior-004:
+  brief: >-
+    Profile update deletes the cache key before the database write commits, letting a concurrent read repopulate the old value; the test interleaves the two through controlled promises
+node-senior-006:
+  length: long
+  brief: >-
+    Report handler module with query builders and CSV formatting acquires a pool client and releases it only on the success path, so each failed query leaks a connection; the fake pool counts releases
+node-senior-009:
+  flavor: ts
+  brief: >-
+    Lock helper releases by deleting the key without checking ownership, so a job that overran its TTL frees a lock another worker now holds; shown with an injected clock and in-memory store
+node-senior-010: { flavor: js, length: short }
+node-senior-012:
+  brief: >-
+    Notification worker sends without a dedupe key; a crash between send and ack redelivers the job and the user gets the message twice
+node-senior-014:
+  length: medium
+  brief: >-
+    Dashboard endpoint maps teams through an innocent-looking serializeTeam(team) inside Promise.all, and that helper runs a members query and a usage query per team; observable through a query counter
+node-senior-016:
+  length: medium
+  brief: >-
+    Booking handler tests using fastify.inject with a fake clock and seeded in-memory SQLite, covering 4xx paths and a booking that straddles the clock's day boundary
+node-senior-022: { refactorings: [Move Function, Replace Conditional with Polymorphism] }
+node-senior-024:
+  brief: >-
+    Download endpoint loads the entire export through its injected reader's readFile and sends the buffer instead of a stream; the test asserts the response was given a stream
+node-senior-025:
+  refactorings: [Inline Function, Remove Dead Code]
+  brief: >-
+    Rate limiter with a pluggable algorithm registry, lifecycle hooks no code in the file invokes and an adapter base class, though only fixed-window with a memory store is ever registered
+node-senior-027:
+  brief: >-
+    Export endpoint serialises a 50 MB result with one JSON.stringify call; the test schedules a setImmediate first and checks whether it ran before the response started
+node-senior-028:
+  brief: >-
+    Internal chat API passes ids, cursors and timestamps as plain strings, so a call that swapped roomId and userId would still type-check
+node-senior-031:
+  brief: >-
+    Stream consumer attaches an async 'data' listener; when it rejects, the stream keeps flowing past the failed chunk, and the test asserts the consumer's returned promise never reports the failure
+node-senior-034:
+  brief: >-
+    Rate counter reads the count, compares it and increments through separate awaited store calls, so a burst of concurrent requests all pass; the test holds the injected store's calls on controlled promises
+node-senior-037:
+  brief: >-
+    Each message's handler commits its own offset when it finishes, so a later success commits past an earlier message that failed; the test resolves the handlers' controlled promises out of order
+node-senior-039:
+  brief: >-
+    sendNotification threads priority, locale-chain, batching-window and dedupe-strategy options through four layers, though every caller passes an empty object
+node-senior-040:
+  brief: >-
+    Job runner revives jobs parsed from queue JSON with handlers[job.type](job.payload) on a plain object, so a type of "constructor" reaches inherited functions
+node-senior-047:
+  flavor: ts
+  brief: >-
+    Geocode proxy memoizes responses in a module-level Map keyed by the full query string, with neither a size limit nor an expiry; observable by the Map's size after many distinct queries
+node-senior-048:
+  flavor: js
+  brief: >-
+    Outgoing webhook module with signed payloads, a delivery id header, bounded retries with backoff and a documented delivery log
+node-senior-050:
+  brief: >-
+    Webhook registration parses the target with new URL(), requires https and an exact hostname match against an allowlist, and performs no DNS lookup, before the service makes any request to it

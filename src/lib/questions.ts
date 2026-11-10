@@ -1,14 +1,8 @@
-import type { AnswerRecord, SnippetProgress } from '../progress/types';
+import { isAnswered, type AnswerRecord, type SnippetProgress } from '../progress/types';
 import type { Question } from '../types';
 
-export interface ShortValue {
-  text: string;
-  graded: boolean;
-}
-
-export function isShortValue(v: unknown): v is ShortValue {
-  return typeof v === 'object' && v !== null && typeof (v as ShortValue).text === 'string' && typeof (v as ShortValue).graded === 'boolean';
-}
+/** A line question accepts at most this many lines, so "select everything" cannot be marked correct. */
+export const MAX_LINE_PICKS = 5;
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === 'number') : []);
 
@@ -18,19 +12,24 @@ export function hasValue(q: Question, value: unknown): boolean {
     case 'mcq':
       return typeof value === 'number';
     case 'multi':
-    case 'line':
       return numbers(value).length > 0;
+    case 'line': {
+      const n = numbers(value).length;
+      return n > 0 && n <= MAX_LINE_PICKS;
+    }
     case 'short':
       return typeof value === 'string' && value.trim().length > 0;
   }
 }
 
 /**
- * Local check, run when the learner locks an answer in. The result is stored, not shown, until reveal.
- * - mcq: exact match. multi: exact set match. line: any selected line inside the accepted range.
- * - short: always false here; the learner self-grades after reveal.
+ * Checks an answer. Called at reveal (and for answers that arrive from another device without a
+ * verdict), never at lock-in: before reveal, correctness must not exist anywhere outside this function.
+ * - mcq: exact match. multi: exact set match.
+ * - line: any selected line inside the accepted range, with at most MAX_LINE_PICKS lines selected.
+ * - short: no automatic verdict (undefined); the learner self-grades after reveal.
  */
-export function checkAnswer(q: Question, value: unknown): boolean {
+export function checkAnswer(q: Question, value: unknown): boolean | undefined {
   switch (q.type) {
     case 'mcq':
       return typeof value === 'number' && q.correct.length === 1 && q.correct[0] === value;
@@ -40,43 +39,42 @@ export function checkAnswer(q: Question, value: unknown): boolean {
     }
     case 'line': {
       const [lo, hi] = q.accept;
-      return numbers(value).some((n) => n >= lo && n <= hi);
+      const picked = [...new Set(numbers(value))];
+      return picked.length <= MAX_LINE_PICKS && picked.some((n) => n >= lo && n <= hi);
     }
     case 'short':
-      return false;
+      return undefined;
   }
 }
 
-/** Builds the record stored in progress for a locked-in draft. */
-export function toAnswerRecord(q: Question, draft: unknown): AnswerRecord {
-  if (q.type === 'short') return { correct: false, value: { text: String(draft ?? '').trim(), graded: false } satisfies ShortValue };
-  if (q.type === 'multi' || q.type === 'line') {
-    const value = [...new Set(numbers(draft))].sort((a, b) => a - b);
-    return { correct: checkAnswer(q, value), value };
-  }
-  return { correct: checkAnswer(q, draft), value: draft };
+/** Normalises a draft into the value that gets stored at lock-in. No correctness here. */
+export function toStoredValue(q: Question, draft: unknown): unknown {
+  if (q.type === 'short') return String(draft ?? '').trim();
+  if (q.type === 'multi' || q.type === 'line') return [...new Set(numbers(draft))].sort((a, b) => a - b);
+  return draft;
 }
 
 /** Turns a stored record back into an editable draft. */
 export function toDraft(q: Question, record: AnswerRecord | undefined): unknown {
-  if (!record) return undefined;
-  if (q.type === 'short') return isShortValue(record.value) ? record.value.text : '';
+  if (!isAnswered(record)) return undefined;
+  if (q.type === 'short') return typeof record.value === 'string' ? record.value : '';
   return record.value;
 }
 
-/** An answer counts toward scores once it has a verdict: everything except an ungraded short answer. */
+/** An answer counts toward scores once it has a verdict. */
 export function isGraded(a: AnswerRecord): boolean {
-  return !(isShortValue(a.value) && !a.value.graded);
+  return isAnswered(a) && typeof a.correct === 'boolean';
 }
 
 export function hasMissedQuestion(p: SnippetProgress | undefined): boolean {
   if (!p || p.status !== 'revealed' || !p.answers) return false;
-  return Object.values(p.answers).some((a) => isGraded(a) && !a.correct);
+  return Object.values(p.answers).some((a) => isGraded(a) && a.correct === false);
 }
 
-export function score(p: SnippetProgress | undefined): { correct: number; graded: number } {
-  const answers = Object.values(p?.answers ?? {}).filter(isGraded);
-  return { correct: answers.filter((a) => a.correct).length, graded: answers.length };
+export function score(p: SnippetProgress | undefined): { correct: number; graded: number; answered: number } {
+  const all = p?.status === 'revealed' ? Object.values(p.answers ?? {}).filter(isAnswered) : [];
+  const graded = all.filter(isGraded);
+  return { correct: graded.filter((a) => a.correct).length, graded: graded.length, answered: all.length };
 }
 
 export function formatLines(lines: number[]): string {
