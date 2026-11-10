@@ -29,7 +29,7 @@ fund | c | map-and-set-with-typed-keys | - | inv | L | - | Stock index built on 
 == block 051-075
 ref | s | Comments | EF; EV | geo | M | - | Geofence check in which every line of trigonometry carries a comment restating it and no intermediate value has a name of its own
 ref | s | Dead Code | IF | pay | L | - | Payment status mapper keeps a case for a retired provider, a default branch after exhaustive returns and an export nothing uses
-ref | s | Duplicated Code; Magic Literals | EF; RML | rate | M | - | Per-minute, per-hour and per-day limit checks are three pasted functions that differ only in the numbers 60, 3600 and 86400
+ref | s | Duplicated Code; Magic Literals | EF; RML | rate | L | - | Per-minute, per-hour and per-day limit checks are three pasted functions that differ only in the numbers 60, 3600 and 86400
 ref | s | Stringly | RCL | notif | S | - | Notification channel travels as a plain string and is matched against 'email', 'Email' and 'EMAIL' in different functions
 ref | s | Deep Nesting; Loops | GC; RLP | cms | M | - | Tag counter nests three for loops and two ifs to count tags per author per month into an object of objects
 ref | s | Long Function | EF; SP | file | L | - | parseAndValidateCsv handles splitting, quote handling, type coercion, validation and error message formatting in one function with eleven local variables

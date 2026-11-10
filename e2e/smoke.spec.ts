@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('home → next → answer → reveal → review / write-up → diff → reload → browse', async ({ page }, info) => {
+  test.setTimeout(240_000); // one long journey
   const phone = isPhone(info);
   const external = trackExternalRequests(page);
   const dialogs: string[] = [];

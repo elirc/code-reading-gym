@@ -179,9 +179,9 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
           ) : copied === 'failed' ? (
             'Copy failed'
           ) : (
-            <>
+            <span>
               Copy<span className="wide-only"> code</span>
-            </>
+            </span>
           )}
         </button>
         <span className="sr-only" role="status">

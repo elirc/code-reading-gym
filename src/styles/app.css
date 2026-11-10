@@ -1197,6 +1197,9 @@ button.ln:focus-visible {
 .thread-green {
   border-left-color: var(--mark-green);
 }
+.thread-body > * + * {
+  margin-top: 0.6em;
+}
 .thread-head {
   display: flex;
   align-items: center;

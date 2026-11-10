@@ -10,7 +10,10 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   reporter: [['list']],
-  timeout: 45_000,
+  // Generous on purpose: this box often runs other builds at the same time.
+  timeout: 120_000,
+  expect: { timeout: 10_000 },
+  workers: 2,
   use: {
     baseURL: `http://127.0.0.1:${PORT}/`,
     trace: 'retain-on-failure',
