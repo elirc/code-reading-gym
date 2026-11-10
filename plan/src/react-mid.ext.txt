@@ -1,7 +1,7 @@
 # react / mid — slots 026-075 (amendment A1). Each block is one 25-slot recipe.
 # topic | kind | primary | refactorings | domain | length | flags | brief
 == block 026-050
-ref | s | Effect Chains | DIS | bill | L | - | Plan picker where one effect sets seats from the plan, another sets price from seats and a third sets coupon validity, cascading three renders per click
+ref | s | Effect Chains | DIS; EF | bill | L | - | Plan change form sets a submitted flag that one effect watches to send the request, whose saved flag a second effect watches to show a toast and navigate
 ref | s | Duplicated Server | DIS | chat | M | - | Channel sidebar keeps its own unreadCounts state and adjusts it by hand on every socket message, beside the same counts in the query cache
 ref | s | useState | ECH | search | S | - | Search input stores its debounce timer handle in state, causing an extra render for every keystroke and for every timer it sets
 ref | s | Unstable | EV | geo | S | - | Map view builds its bounds array and marker style object inline and lists both as effect dependencies, re-running fit-to-bounds on each render

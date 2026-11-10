@@ -524,11 +524,11 @@
   topic: security
   kind: bug
   primary: [path-traversal]
-  domain: user-settings
+  domain: chat
   length: medium
   questions: false
   typed: true
-  brief: Avatar loader joins the avatars folder with the uploaded filename using os.path.join and reads it, so ../ names reach files outside the folder
+  brief: Attachment reader checks containment by testing that the path string starts with "/srv/files", so a sibling folder such as /srv/files-private passes
 
 - id: py-junior-042
   lang: python
@@ -794,7 +794,7 @@
   length: short
   questions: false
   typed: false
-  brief: CSV exporter skips the header by iterating range(1, len(rows) - 1), which also leaves out the final data row
+  brief: Import error report numbers rows from enumerate's default 0 and forgets the header line, so every reported line is two lower than the spreadsheet shows
 
 - id: py-junior-063
   lang: python
@@ -5794,12 +5794,12 @@
   level: junior
   topic: security
   kind: bug
-  primary: [xss-dangerously-set-inner-html]
+  primary: [open-redirect]
   domain: notifications
   length: short
   questions: false
   legacy_class: false
-  brief: Notification item injects its message body, which embeds the sender's display name, through dangerouslySetInnerHTML to allow bold text
+  brief: Notification click handler navigates to the link field of the notification payload verbatim, so a crafted notification sends the user to any external site
 
 - id: react-junior-065
   lang: react
@@ -6519,12 +6519,12 @@
   topic: refactoring
   kind: smell
   primary: [effect chains]
-  refactorings: [Derive Instead of Sync]
+  refactorings: [Derive Instead of Sync, Extract Function]
   domain: billing-invoices
   length: long
   questions: true
   legacy_class: false
-  brief: Plan picker where one effect sets seats from the plan, another sets price from seats and a third sets coupon validity, cascading three renders per click
+  brief: Plan change form sets a submitted flag that one effect watches to send the request, whose saved flag a second effect watches to show a toast and navigate
 
 - id: react-mid-047
   lang: react
@@ -7353,12 +7353,12 @@
   kind: smell
   primary: [god components]
   refactorings: [Extract Custom Hook, Split Phase]
-  domain: inventory
+  domain: job-queues
   length: long
   questions: true
   open_ended: false
   legacy_class: false
-  brief: WarehouseBoard component of 260 lines combines drag-and-drop, optimistic moves, websocket updates, keyboard navigation and permission checks
+  brief: DispatchBoard component of 260 lines combines drag-and-drop between queues, optimistic moves, websocket updates, keyboard navigation and permission checks
 
 - id: react-senior-035
   lang: react

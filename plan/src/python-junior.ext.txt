@@ -21,7 +21,7 @@ log | c | slicing-never-raises-on-short-lists | - | chat | M | T | Preview helpe
 err | b | catching-too-broadly | - | file | M | - | Import script wraps row parsing in except Exception to skip bad rows, which also hides the KeyError from a renamed column and imports nothing
 err | b | swallowed-exception | - | geo | M | U | Geocoding helper's except block returns (0.0, 0.0) when the lookup fails, so every failed address is plotted at the same spot in the ocean
 err | c | with-blocks-release-on-failure | - | analytics | M | - | Event log writer opens the file and takes the lock in with-blocks, so both are released when a write fails midway and the error still propagates
-sec | b | path-traversal | - | settings | M | - | Avatar loader joins the avatars folder with the uploaded filename using os.path.join and reads it, so ../ names reach files outside the folder
+sec | b | path-traversal | - | chat | M | - | Attachment reader checks containment by testing that the path string starts with "/srv/files", so a sibling folder such as /srv/files-private passes
 test | c | one-behaviour-per-test | - | rate | L | - | pytest tests for a rate limiter with one behaviour per test, arrange-act-assert layout, a fake clock fixture and names that state the expectation
 fund | b | truthiness | - | flags | S | U | Flag parser treats the environment string "false" as enabled because it only tests the value's truthiness and any non-empty string is true
 fund | c | tuple-assignment-evaluates-right-side-first | - | sched | S | T | Slot swapper writes slots[i], slots[j] = slots[j], slots[i]; looks like the first assignment clobbers the second, but the right side is built first
@@ -38,7 +38,7 @@ api | s | Mysterious Name | RN | cache | S | U | Cache helper exposes get2(), do
 api | s | Long Parameter List; Flag Argument | IPO; RFA | iot | M | - | send_alert(device_id, level, message, email, sms, push, retries, delay, quiet) is called with five unlabeled booleans and numbers in a row
 ref | c | named-constants-single-purpose-functions | - | geo | M | - | Distance module with named constants for the Earth radius and unit factors and three single-purpose functions that each fit on one screen
 api | c | dataclass-validates-in-post-init | - | bill | L | - | Invoice line dataclass that validates quantity and price in __post_init__ and exposes a total property, so no caller recomputes it
-log | b | off-by-one | - | file | S | U | CSV exporter skips the header by iterating range(1, len(rows) - 1), which also leaves out the final data row
+log | b | off-by-one | - | file | S | U | Import error report numbers rows from enumerate's default 0 and forgets the header line, so every reported line is two lower than the spreadsheet shows
 log | b | integer-division | - | ship | S | U | Parcel splitter computes the boxes needed as items // per_box, so 25 items at 10 per box get 2 boxes and five items never ship
 log | b | sort-comparator | - | search | M | - | Release list sorts version strings such as "1.10" and "1.9" as plain text, so version 1.10 is ranked below 1.9
 log | b | short-circuit-mistake | - | auth | S | U | Admin gate written as `if role == "admin" or "owner":` is always true, so every logged-in user passes it

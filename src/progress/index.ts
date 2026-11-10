@@ -1,3 +1,4 @@
+import { createArtifactStore } from './ArtifactStore';
 import { LocalStore } from './LocalStore';
 import { changedIds, mergeProgress } from './merge';
 import type { ProgressMap, ProgressStore, SnippetProgress } from './types';
@@ -48,19 +49,15 @@ export function composeStores(local: ProgressStore, remote: ProgressStore, timeo
  * ============================== SYNC SEAM ==============================
  * The single place the app obtains its ProgressStore.
  *
- * Today this returns the LocalStore on its own. To add cross-device sync (for example the
- * claude.ai artifact db store with documents under data/users/<id>/progress), build a
- * ProgressStore for it and return `composeStores(local, remote)` instead:
- *
- *   const remote = createArtifactStore();          // implements ProgressStore
- *   return remote ? composeStores(local, remote) : local;
- *
- * Nothing else in the app needs to change: screens only ever see the ProgressStore interface
- * through src/progress/state.ts.
+ * LocalStore always; composed with the claude.ai artifact db store (ArtifactStore.ts) when the
+ * page runs inside that runtime. Screens only ever see the ProgressStore interface through
+ * src/progress/state.ts.
  * =======================================================================
  */
 export function createProgressStore(): ProgressStore {
   const local = new LocalStore();
-  const remote: ProgressStore | null = null; // <-- plug the synced store in here
-  return remote ? composeStores(local, remote) : local;
+  // Inside a published claude.ai artifact this is the db-backed store; anywhere else it is null.
+  // The runtime can take several seconds to answer, so the remote load gets a longer timeout.
+  const remote = createArtifactStore();
+  return remote ? composeStores(local, remote, 8000) : local;
 }

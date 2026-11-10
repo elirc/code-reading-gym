@@ -1,7 +1,7 @@
 # react / senior — slots 026-050 (amendment A1). One 25-slot recipe.
 # topic | kind | primary | refactorings | domain | length | flags | brief
 == block 026-050
-ref | s | God Comp | ECH; SP | inv | L | - | WarehouseBoard component of 260 lines combines drag-and-drop, optimistic moves, websocket updates, keyboard navigation and permission checks
+ref | s | God Comp | ECH; SP | jobs | L | - | DispatchBoard component of 260 lines combines drag-and-drop between queues, optimistic moves, websocket updates, keyboard navigation and permission checks
 ref | s | Shotgun Surgery | MF; RCL | notif | L | O | Adding a notification type touches the icon map, the settings toggles, the toast renderer, the inbox filter and the email preview, each in its own section
 ref | s | Duplicated Server; Global | DIS | bill | L | O | Billing screens keep invoices in a context reducer filled by fetches while other screens read the same invoices through react-query, and the two drift apart
 ref | s | Divergent Change; Large Class | ECH; SP | report | L | L | Legacy ReportBuilder class mixes query building, drag layout, export and autosave across its lifecycle methods; the exercise carves it into hooks one concern at a time
