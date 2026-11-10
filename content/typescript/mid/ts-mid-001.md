@@ -57,25 +57,24 @@ export function shouldNotify(state: MuteState, message: IncomingMessage, now: nu
 At 09:00 a user mutes a conversation for 8 hours. At 10:00 they unmute it. At 11:00 a message arrives that does not mention them. What does `shouldNotify` return?
 - [ ] `true`
 - [x] `false`
-- [ ] `true` at 11:00, though it would have been `false` before 10:00
 - [ ] It throws, because the state is no longer valid
 > `unmute` copies the state and flips `muted`, so `mutedUntil` still holds 17:00. In `isMuted` the left alternative is `false` because `muted` is `false`, so `||` goes on to evaluate the right one. That alternative never looks at `muted`; it is `true` until 17:00, so `isMuted` returns `true` and no notification is sent.
 
 ### Q2 line
-Which line makes a conversation the user has unmuted still count as muted?
+In the 11:00 case from Q1, which line computes the muted or not-muted answer that `shouldNotify` acts on?
 answer: 25
-> Line 25 is meant to say "muted, and either indefinite or not yet expired". What it says is "muted indefinitely, or has an expiry in the future". The second alternative ignores the `muted` flag entirely.
+> Line 30 only negates what `isMuted` returns, and line 24 only reads a field; the answer is computed on line 25. Line 25 is meant to say "muted, and either indefinite or not yet expired". What it says is "muted indefinitely, or has an expiry in the future". The second alternative ignores the `muted` flag entirely.
 
 ### Q3 short
-A teammate proposes fixing the report by changing `unmute` to also set `mutedUntil: null`, leaving line 25 alone. What does that fix, and what does it leave broken?
-answer: New unmutes would work, but any state already stored with muted false and a future mutedUntil still reads as muted, and so does any other writer that follows the documented contract. The predicate has to honor the flag.
+A teammate proposes changing `unmute` to also set `mutedUntil: null`, leaving line 25 alone. For which states would `isMuted` answer differently afterwards, and for which would it answer the same as today?
+answer: Only states that come out of the new unmute answer differently: they read as not muted. The contract on line 3 still allows muted false with a future mutedUntil, and any such state from another writer, or one built before the change, gets the same answer as today, which is muted. The predicate has to honor the flag.
 > The comment on line 3 says `mutedUntil` is meaningless while `muted` is false, so `{ muted: false, mutedUntil: <future> }` is a legal state that `isMuted` must answer correctly. Clearing the field in `unmute` is reasonable tidying, but it repairs one producer of that state and leaves the reader wrong.
 
 ## Review
 
 - L25 | bug | The right-hand alternative, `until !== null && until > now`, never checks `state.muted`, so after `unmute` a timed mute stays in force until its old expiry. The flag should guard both cases: `state.muted && (until === null || until > now)`.
-- L20 | question | This keeps the old `mutedUntil` on an unmuted state. The comment on line 3 allows that, and it is what exposes line 25. Do we want to clear it here as well, so stored states are easier to read in a debugger? That would be tidying only: line 25 still needs the fix, because states already saved have the stale value.
-- L3-4 | design | `muted: false` with a non-null `mutedUntil` is representable but meaningless, and the comment is the only thing saying so. A union such as `{ kind: 'off' } | { kind: 'indefinite' } | { kind: 'until'; at: number }` would make that state impossible to construct. Worth a follow-up; it changes the stored shape, so not in the bug fix.
+- L20 | question | This keeps the old `mutedUntil` on an unmuted state. The comment on line 3 allows that, and it is what exposes line 25. Do we want to clear it here as well, so an unmuted state is easier to read in a debugger? That would be tidying only: line 25 still needs the fix, because the contract lets any other writer hand it the same state.
+- L3-4 | design | `muted: false` with a non-null `mutedUntil` is representable but meaningless, and the comment is the only thing saying so. A union such as `{ kind: 'off' } | { kind: 'indefinite' } | { kind: 'until'; at: number }` would make that state impossible to construct. Worth a follow-up; it changes the shape every caller builds and reads, so not in the bug fix.
 - L15-30 | praise | `now` is a parameter everywhere, never `Date.now()` inside. That is why this bug can be reproduced in a three-line test with no fake timers.
 - L29 | question | Mentions bypass the mute. Is that the intended product rule for an indefinite mute too? If so, a short comment naming the rule would stop someone "fixing" it later.
 
@@ -149,5 +148,5 @@ export function shouldNotify(state: MuteState, message: IncomingMessage, now: nu
 - For any predicate over two fields, find the combination the type allows and the comments call meaningless, then look for the writer that produces it.
 
 ### Go deeper
-- MDN Web Docs, "Logical OR (||)", the section on short-circuit evaluation.
+- MDN Web Docs, "Operator precedence", for how `&&` and `||` group and what a pair of parentheses changes.
 - TypeScript Handbook, "Narrowing", including the section on discriminated unions.

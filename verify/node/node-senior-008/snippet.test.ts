@@ -10,8 +10,12 @@
 //                      it (against the callback URL), then its scheme and origin are checked. Any
 //                      correct fix passes these: absolute, path-only, or resolved against the origin.
 //                      They are also meant to fail the plausible wrong fixes: a hostname suffix test,
-//                      a host-only comparison, a blocklist of the character after the prefix, and an
-//                      origin comparison with no scheme check.
+//                      a host-only comparison, a blocklist of the character after the prefix, an
+//                      origin comparison with no scheme check, a regex with unescaped dots, a
+//                      "starts with / but not //" path check, and a substring test for the app host.
+//                      The fake `redirect` records the raw string, where Express percent-encodes
+//                      control characters in Location; `landing()` is therefore the stricter of the
+//                      two for such values, which errs on the safe side.
 //
 //   PRODUCT CHOICES    What this particular fix does where more than one answer is safe: the exact
 //                      redirect string, the dashboard as fallback, absolute URLs only, credentials
@@ -120,6 +124,13 @@ const OTHER_HOSTILE: [string, unknown][] = [
   ['the app host over http (host-only comparison)', 'http://app.ledgerly.example/invoices'],
   ['a blob: URL whose origin is the app origin (origin-only comparison)', 'blob:https://app.ledgerly.example/5f3c'],
   ['a javascript: URL', 'javascript:void(0)'],
+  ['a host that differs where the origin has a dot (unescaped regex)', 'https://appxledgerly.example/invoices'],
+  ['a backslash path (naive relative-path check)', '/\\attacker.example/invoices'],
+  ["the app origin inside another site's path (substring test)", 'https://attacker.example/app.ledgerly.example/'],
+  [
+    "the app origin inside another site's query (substring test)",
+    'https://attacker.example/?next=https://app.ledgerly.example/',
+  ],
   ['a non-string query value', ['https://attacker.example/', `${APP}/invoices`]],
 ];
 

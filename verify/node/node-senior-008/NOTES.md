@@ -10,9 +10,10 @@ No deviation from the slot brief. Choices worth knowing about:
   snippet's relative imports. `req.cookies` assumes cookie-parser, which the front-matter `context` states;
   the fake request supplies the object directly.
 - The fix uses `try`/`catch` around `new URL` so it runs on the spec's Node 20 floor (`URL.parse` is v22.1.0+).
-  It requires `https:` as well as origin equality, because a `blob:https://app…` URL reports the app's origin,
-  and it refuses URLs with a username or password. Hard-coding `https:` is deliberate: the module already sets
-  `secure` cookies.
+  It requires an `http:` or `https:` scheme as well as origin equality, because a `blob:https://app…` URL
+  reports the app's origin, and it refuses URLs with a username or password. The scheme is not hard-coded to
+  `https:`: origin equality already separates http from https, and a non-https development origin
+  (`http://localhost:3000`) would otherwise send every `returnTo` to the dashboard.
 
 ## Harness layout
 
@@ -21,7 +22,7 @@ resolving the `Location` value against the callback URL and asserting scheme and
 choices (exact redirect string, dashboard fallback, absolute-only, credentials refused).
 
 Expected on `original`: 7 assertion failures, all security tests (longer hostname, userinfo `@`, other port,
-hyphen and letter continuing the last label, percent-encoded dot, and the sweep); 22 pass. On `improved`: 29 pass.
+hyphen and letter continuing the last label, percent-encoded dot, and the sweep); 26 pass. On `improved`: 33 pass.
 
 Checked by substituting other resolvers for `resolveReturnTo` (temporary copies, not kept):
 
@@ -31,7 +32,10 @@ Checked by substituting other resolvers for `resolveReturnTo` (temporary copies,
 | host-only comparison | fails security tests (http downgrade) |
 | blocklist of the character after the prefix | fails security tests (label extension) |
 | origin comparison with no scheme check | fails security tests (`blob:`) |
-| `startsWith(origin + '/')` | 29 pass |
+| regex anchored at the start with unescaped dots (`/^https:\/\/app.ledgerly.example\//`, also the `/i` form) | fails security tests (`appxledgerly.example`) |
+| "starts with `/` but not `//`" path check, alone or in front of `startsWith(origin + '/')` | fails security tests (`/\attacker.example`) |
+| `startsWith('https://')` plus `includes('app.ledgerly.example/')` | fails security tests (app host in another site's path and query) |
+| `startsWith(origin + '/')` | 33 pass |
 | resolve against the app origin, then scheme + origin | security tests pass; 1 product-choice test differs |
 | redirect to path only after the check | security tests pass; 3 product-choice tests differ |
 

@@ -57,7 +57,8 @@ The `## Code` block of `py-mid-017` is byte-identical to the spec. Three things 
 
 ## A5. Content rules added by council review 1
 
-These are stricter than the spec and are enforced by `npm run validate` / `npm run verify`.
+These are stricter than the spec. All are enforced by `npm run validate` / `npm run verify` / `npm run plan:check`, except
+resistance to wrong fixes, which is checked by the reviewer (no script tries wrong fixes).
 
 - Code blocks are formatter-stable: prettier 3 (`--single-quote --print-width 100`) for TypeScript, TSX and JavaScript;
   `ruff format --line-length 100` for Python. Formatting can then never be the tell.
@@ -74,3 +75,7 @@ The spec says "last write wins per snippet". Whole-record last-write-wins lost d
 opened a snippet. Records now merge field by field and monotonically: a reveal, an answer, a rating, a note or a bookmark
 is never undone by an older or emptier record; the newer timestamp wins only between two real values of the same field.
 Answer correctness is not stored or exported before reveal.
+- Question prompts are kind-neutral: each must read naturally on a clean snippet, must not presuppose a flaw, and no
+  prompt or option may answer another question. Scenario questions state their starting state.
+- "Behavior preserved" includes errors raised for bad input and not mutating the caller's data; a smell harness pins both.
+- Code is never compressed (blank lines removed, lines joined) to fit a length bucket.
