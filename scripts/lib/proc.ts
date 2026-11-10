@@ -35,6 +35,16 @@ function hookExit(): void {
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
     process.on(sig, () => { cleanup(); process.exit(130); });
   }
+  // If whoever launched the runner goes away (a cancelled session), stop instead of running on.
+  const parent = process.ppid;
+  const watch = setInterval(() => {
+    try {
+      process.kill(parent, 0);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ESRCH') { cleanup(); process.exit(143); }
+    }
+  }, 3000);
+  watch.unref();
 }
 
 export function run(

@@ -1,6 +1,11 @@
 // npm run compile
 // Emits public/data/index.json (IndexFile) and public/data/s/<id>.json (Snippet) per src/types.ts.
 // Always compiles the whole library, and removes s/*.json files whose snippet no longer exists.
+//
+// Gate: nothing is written unless the WHOLE library validates and every snippet holds a passing
+// verify result for its current content hash (.cache/verify-cache.json; a cache hit is fine).
+// `npm run build` runs this first, so unvalidated or unverified data cannot ship.
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffLines } from 'diff';
@@ -11,10 +16,12 @@ import {
   LANGS, LEVELS, SEVERITIES, WRITEUP_FOURTH, canonicalRefactoring, canonicalSmellAnyLang, lengthBucket,
 } from './lib/catalog.ts';
 import { type CodeHighlighter, createCodeHighlighter } from './lib/highlight.ts';
-import { type Loaded, hasErrors, improvedFence, isMain, loadAll, parseArgs } from './lib/load.ts';
+import { harnessHash, readVerifyCache } from './lib/harness.ts';
+import { type Loaded, formatIssues, frontEnums, hasErrors, improvedFence, isMain, loadAll, parseArgs } from './lib/load.ts';
 import { renderBlock, renderInline } from './lib/markdown.ts';
 import { parseLineAnswer } from './lib/parse.ts';
-import { dataDir, resolveRoot } from './lib/paths.ts';
+import { REPO_ROOT, cacheDir, dataDir, harnessDir, resolveRoot } from './lib/paths.ts';
+import { validateAll } from './validate.ts';
 
 export const SCHEMA_VERSION = 1;
 
@@ -104,6 +111,7 @@ export function compileSnippet(l: Loaded, hl: CodeHighlighter): Snippet {
     tags: strings('tags'),
     headline: need('headline'),
     context: need('context'),
+    contextHtml: renderInline(need('context'), hl),
     code,
     questions,
     review,
@@ -143,17 +151,108 @@ export interface CompileResult {
   errors: { file: string; message: string }[];
   written: number;
   removed: string[];
+  /** Snippets taken from the incremental cache (their .md and the compiler are unchanged). */
+  reused: number;
 }
 
-export async function compileAll(opts: { root?: string; write?: boolean; hl?: CodeHighlighter } = {}): Promise<CompileResult> {
+export interface CompileOptions {
+  root?: string;
+  write?: boolean;
+  hl?: CodeHighlighter;
+  /**
+   * The publish gate (default on): refuse unless the whole library validates and every snippet has
+   * a passing verify result for its current hash. Only tests of the compiler itself switch it off.
+   */
+  gate?: boolean;
+  /** false = recompile everything, ignoring .cache/compile/. */
+  cache?: boolean;
+}
+
+let compilerDigestMemo: string | null = null;
+/** Changes whenever anything that shapes the output changes: compiler sources, theme, Shiki. */
+function compilerDigest(): string {
+  if (compilerDigestMemo !== null) return compilerDigestMemo;
+  const h = createHash('sha256');
+  for (const f of [
+    'scripts/compile.ts', 'scripts/lib/highlight.ts', 'scripts/lib/markdown.ts', 'scripts/lib/contrast.ts', 'scripts/lib/catalog.ts',
+    'scripts/lib/parse.ts', 'scripts/lib/load.ts', 'src/code-theme.json', 'node_modules/shiki/package.json', 'node_modules/diff/package.json',
+  ]) {
+    const file = join(REPO_ROOT, f);
+    h.update(`\0${f}\0`);
+    if (existsSync(file)) h.update(readFileSync(file));
+  }
+  compilerDigestMemo = h.digest('hex');
+  return compilerDigestMemo;
+}
+
+/** Problems that stop publication: validation errors anywhere, or a snippet without a passing verify result. */
+export function gateProblems(root: string, loaded: Loaded[]): string[] {
+  const problems: string[] = [];
+  const errors = validateAll({ root }).issues.filter((i) => i.level === 'error');
+  if (errors.length) {
+    problems.push(`the library does not validate (${errors.length} error${errors.length === 1 ? '' : 's'}):\n${formatIssues(errors.slice(0, 30))}${errors.length > 30 ? `\n… and ${errors.length - 30} more (npm run validate)` : ''}`);
+  }
+  const verified = readVerifyCache(root).entries;
+  const memo = new Map<string, string>();
+  const unverified: string[] = [];
+  for (const l of loaded) {
+    const { lang } = frontEnums(l.snippet);
+    const dir = lang ? harnessDir(root, lang, l.id) : '';
+    const entry = verified[l.id];
+    if (!lang || !existsSync(dir) || !entry || !entry.result.ok || entry.hash !== harnessHash(root, lang, l.file, dir, memo)) unverified.push(l.id);
+  }
+  if (unverified.length) {
+    problems.push(`${unverified.length} snippet${unverified.length === 1 ? ' has' : 's have'} no passing verify result for the current content (npm run verify): ${unverified.slice(0, 20).join(', ')}${unverified.length > 20 ? ', …' : ''}`);
+  }
+  return problems;
+}
+
+export async function compileAll(opts: CompileOptions = {}): Promise<CompileResult> {
   const root = resolveRoot(opts.root);
-  const hl = opts.hl ?? (await createCodeHighlighter());
+  const loaded = loadAll(root);
   const errors: { file: string; message: string }[] = [];
+  if (opts.gate !== false) {
+    for (const message of gateProblems(root, loaded)) errors.push({ file: 'gate', message });
+    if (errors.length) {
+      return { snippets: [], index: { version: SCHEMA_VERSION, builtAt: new Date().toISOString(), snippets: [] }, errors, written: 0, removed: [], reused: 0 };
+    }
+  }
+  const hl = opts.hl ?? (await createCodeHighlighter());
   const snippets: Snippet[] = [];
   const seen = new Set<string>();
-  for (const l of loadAll(root)) {
+  const incDir = join(cacheDir(root), 'compile');
+  const digest = compilerDigest();
+  let reused = 0;
+  interface Entry { key: string; snippet: Snippet; colors: { light: string[]; dark: string[] } }
+  for (const l of loaded) {
     try {
-      const snip = compileSnippet(l, hl);
+      const key = createHash('sha256').update(digest).update(readFileSync(l.file)).digest('hex');
+      const incFile = join(incDir, `${l.id}.json`);
+      let snip: Snippet | null = null;
+      if (opts.cache !== false && existsSync(incFile)) {
+        try {
+          const entry = JSON.parse(readFileSync(incFile, 'utf8')) as Entry;
+          if (entry.key === key && entry.snippet.id === l.id) {
+            snip = entry.snippet;
+            for (const c of entry.colors.light) hl.used.light.add(c);
+            for (const c of entry.colors.dark) hl.used.dark.add(c);
+            reused++;
+          }
+        } catch { /* unreadable entry: recompile */ }
+      }
+      if (!snip) {
+        const before = { light: new Set(hl.used.light), dark: new Set(hl.used.dark) };
+        hl.used.light.clear();
+        hl.used.dark.clear();
+        snip = compileSnippet(l, hl);
+        const colors = { light: [...hl.used.light], dark: [...hl.used.dark] };
+        for (const c of before.light) hl.used.light.add(c);
+        for (const c of before.dark) hl.used.dark.add(c);
+        if (opts.write !== false) {
+          mkdirSync(incDir, { recursive: true });
+          writeFileSync(incFile, JSON.stringify({ key, snippet: snip, colors } satisfies Entry));
+        }
+      }
       if (seen.has(snip.id)) throw new Error(`duplicate id ${snip.id}`);
       seen.add(snip.id);
       snippets.push(snip);
@@ -182,7 +281,8 @@ export async function compileAll(opts: { root?: string; write?: boolean; hl?: Co
         removed.push(name);
       }
     }
-    // Keep the previous builtAt when nothing else changed, so rebuilds are byte-identical.
+    // builtAt is the one field that is not a function of the content: it is kept when nothing else
+    // changed (in-place rebuilds are byte-identical) and is excluded when two builds are compared.
     const indexFile = join(out, 'index.json');
     if (existsSync(indexFile)) {
       try {
@@ -194,22 +294,22 @@ export async function compileAll(opts: { root?: string; write?: boolean; hl?: Co
     }
     writeIfChanged(indexFile, JSON.stringify(index) + '\n');
   }
-  return { snippets, index, errors, written, removed };
+  return { snippets, index, errors, written, removed, reused };
 }
 
 export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv, ['root']);
   const started = Date.now();
-  const result = await compileAll({ root: args.values.get('root') });
+  const result = await compileAll({ root: args.values.get('root'), cache: !args.flags.has('no-cache') });
   if (result.errors.length) {
-    for (const e of result.errors) console.log(`error  ${e.file}  ${e.message}`);
-    console.log(`compile: ${result.errors.length} snippet${result.errors.length === 1 ? '' : 's'} failed; nothing written`);
+    for (const e of result.errors) console.log(e.file === 'gate' ? `refused: ${e.message}` : `error  ${e.file}  ${e.message}`);
+    console.log('compile: nothing written');
     return 1;
   }
   console.log(
     `compile: ${result.snippets.length} snippet${result.snippets.length === 1 ? '' : 's'} -> public/data ` +
-    `(${result.written} written, ${result.snippets.length - result.written} unchanged, ${result.removed.length} stale removed) ` +
-    `in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+    `(${result.written} written, ${result.snippets.length - result.written} unchanged, ${result.removed.length} stale removed; ` +
+    `${result.reused} reused from the incremental cache) in ${((Date.now() - started) / 1000).toFixed(1)}s`,
   );
   return 0;
 }

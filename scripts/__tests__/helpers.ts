@@ -1,10 +1,13 @@
 // Test fixtures: temp content roots built from the gold snippet (never inside content/).
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPO_ROOT } from '../lib/paths.ts';
+import { CACHE_VERSION, harnessHash, verifyCacheFile } from '../lib/harness.ts';
+import { frontEnums, loadAll } from '../lib/load.ts';
+import { REPO_ROOT, harnessDir } from '../lib/paths.ts';
 
 export const GOLD_ID = 'py-mid-017';
-export const GOLD_MD = readFileSync(join(REPO_ROOT, 'content', 'python', 'mid', `${GOLD_ID}.md`), 'utf8').replace(/\r\n/g, '\n');
+// A frozen copy of the first Python gold: tests mutate it, so it must not move when content/ does.
+export const GOLD_MD = readFileSync(join(REPO_ROOT, 'scripts', '__tests__', 'fixtures', `${GOLD_ID}.md`), 'utf8').replace(/\r\n/g, '\n');
 
 // Temp roots live under .cache/ (git-ignored) so harness test files can still resolve node_modules.
 const TMP_BASE = join(REPO_ROOT, '.cache', 'tmp-tests');
@@ -133,6 +136,22 @@ export function addMini(root: string, s: MiniSnippet, harness: Record<string, st
   const dir = `verify/${s.lang}/${s.id}`;
   mkdirSync(join(root, dir), { recursive: true });
   for (const [name, content] of Object.entries(harness)) write(root, `${dir}/${name}`, content);
+}
+
+/**
+ * Writes the .cache/verify-cache.json a passing `npm run verify` would leave: every snippet (or the
+ * given ids) holds a passing result for its current content hash.
+ */
+export function markVerified(root: string, ids?: string[]): void {
+  const entries: Record<string, unknown> = {};
+  for (const l of loadAll(root)) {
+    const { lang, kind } = frontEnums(l.snippet);
+    if (!lang || (ids && !ids.includes(l.id))) continue;
+    mkdirSync(harnessDir(root, lang, l.id), { recursive: true });
+    entries[l.id] = { hash: harnessHash(root, lang, l.file, harnessDir(root, lang, l.id)), result: { id: l.id, kind, lang, ok: true, checks: [] } };
+  }
+  mkdirSync(join(root, '.cache'), { recursive: true });
+  writeFileSync(verifyCacheFile(root), JSON.stringify({ version: CACHE_VERSION, entries }));
 }
 
 export { existsSync };

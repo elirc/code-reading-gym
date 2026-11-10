@@ -1,7 +1,9 @@
 // Vitest config for snippet harnesses (verify/typescript, verify/node, verify/react).
 // Used by `npm run verify`, which passes --root, --environment (jsdom for react) and file filters.
-// To run one harness by hand:
+// To run one harness by hand (React needs --environment jsdom; the others run in node):
 //   CRG_TARGET=original npx vitest run --config scripts/vitest.verify.config.ts verify/node/node-mid-001/
+//   CRG_TARGET=original npx vitest run --config scripts/vitest.verify.config.ts --environment jsdom verify/react/react-mid-001/
+// Prefer `npm run verify -- --only <id>`: it also extracts the files and runs the sabotage pass.
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({

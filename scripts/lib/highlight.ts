@@ -75,7 +75,9 @@ export async function createCodeHighlighter(theme: CodeTheme = loadCodeTheme()):
   const lines = (source: string, lang: string): string[] => {
     const grammar = LANG_ALIASES[lang.toLowerCase()] ?? 'text';
     const src = source.replace(/\r\n?/g, '\n');
-    const tokenLines = shiki.codeToTokensWithThemes(src, { lang: grammar as never, themes: SHIKI_THEMES });
+    // tokenizeTimeLimit 0: Shiki's default gives up on a line after 500 ms and emits the rest as plain
+    // text, which made output depend on machine load. No limit = the same HTML every time.
+    const tokenLines = shiki.codeToTokensWithThemes(src, { lang: grammar as never, themes: SHIKI_THEMES, tokenizeTimeLimit: 0 });
     const out = tokenLines.map((tokens) => {
       // Merge runs with identical colours; whitespace-only tokens join the run before them.
       const runs: { sl: string; sd: string; text: string }[] = [];

@@ -46,7 +46,11 @@ export function coverage(opts: { root?: string } = {}): CoverageReport {
   const root = resolveRoot(opts.root);
   const rows: Row[] = [];
   const unreadable: string[] = [];
+  const counted = new Set<string>();
   for (const l of loadAll(root)) {
+    // A duplicated id is a validate error; count the slot once so the progress table stays honest.
+    if (counted.has(l.id)) { unreadable.push(`${l.relFile} (duplicate id ${l.id})`); continue; }
+    counted.add(l.id);
     const { lang, level, kind } = frontEnums(l.snippet);
     const topic = l.snippet.front.topic as Topic;
     if (!lang || !level || !kind || !TOPICS.includes(topic) || !l.snippet.code) { unreadable.push(l.relFile); continue; }

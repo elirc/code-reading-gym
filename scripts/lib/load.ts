@@ -1,12 +1,12 @@
 // Loading helpers shared by every script: snippets from content/, the slot plan, harness.json, CLI args.
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, resolve as resolvePath } from 'node:path';
+import { basename, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import type { Kind, Lang, Level } from '../../src/types.ts';
 import { FENCE_EXT, KINDS, LANGS, LEVELS, WRITEUP_FOURTH } from './catalog.ts';
 import { type Fence, type Issue, type ParsedSnippet, parseSnippetFile } from './parse.ts';
-import { harnessDir, listSnippetFiles, planFile, rel } from './paths.ts';
+import { listSnippetFiles, planFile, rel } from './paths.ts';
 
 export interface Loaded {
   /** Absolute path of the .md file. */
@@ -104,27 +104,9 @@ export function loadPlan(root: string): Plan | null {
   return { file, slots, byId: new Map(slots.map((s) => [s.id, s])) };
 }
 
-// ---- harness.json -------------------------------------------------------------------------------
+export { type HarnessConfig, loadHarnessConfig } from './harness.ts';
 
-export interface HarnessConfig {
-  mypy?: boolean;
-  tsc?: boolean;
-  testless?: boolean;
-  note?: string;
-}
-export function loadHarnessConfig(root: string, lang: string, id: string): { config: HarnessConfig; error: string | null; exists: boolean } {
-  const file = join(harnessDir(root, lang, id), 'harness.json');
-  if (!existsSync(file)) return { config: {}, error: null, exists: false };
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { config: {}, error: 'harness.json must be a JSON object', exists: true };
-    return { config: parsed as HarnessConfig, error: null, exists: true };
-  } catch (e) {
-    return { config: {}, error: `harness.json is not valid JSON: ${(e as Error).message}`, exists: true };
-  }
-}
-
-/** Typed-Python heuristic from docs/authoring.md: the original contains a `->` return annotation. */
+/** Typed-Python heuristic from docs/authoring.md, applied per file: it contains a `->` return annotation. */
 export function looksTyped(pythonSource: string): boolean {
   return /\)\s*->\s*[^:\n]+:/.test(pythonSource);
 }

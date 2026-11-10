@@ -18,7 +18,9 @@ const ALLOWED_TAGS = new Set([
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'sup', 'sub', 'input',
 ]);
 const DROP_WITH_CHILDREN = new Set(['script', 'style', 'iframe', 'object', 'embed', 'template', 'noscript']);
-const SAFE_HREF = /^(https?:|mailto:|#)/i;
+// In-app links may only target a snippet route; any other `#` href would change the hash route
+// and drop the learner out of the exercise.
+const SAFE_HREF = /^(https?:|mailto:|#\/s\/[a-z0-9-]+$)/i;
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const toHast = unified().use(remarkRehype, {

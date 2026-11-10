@@ -21,6 +21,8 @@ export interface Fence {
   line: number;
   /** Line of the closing fence (or the last line of the file when unclosed). */
   endLine: number;
+  /** Columns of whitespace before the opening fence (0 for a well-formed block). */
+  indent: number;
 }
 
 export interface ParsedOption {
@@ -90,13 +92,13 @@ interface Line {
 function scanFences(lines: { text: string; no: number }[]): { marked: Line[]; fences: Fence[]; unclosed: Fence | null } {
   const marked: Line[] = [];
   const fences: Fence[] = [];
-  let open: { char: string; len: number; lang: string; line: number; body: string[] } | null = null;
+  let open: { char: string; len: number; lang: string; line: number; body: string[]; indent: number } | null = null;
   for (const l of lines) {
     if (open) {
       const close = new RegExp(`^\\s*${open.char === '`' ? '`' : '~'}{${open.len},}\\s*$`);
       marked.push({ ...l, fenced: true });
       if (close.test(l.text)) {
-        fences.push({ lang: open.lang, source: open.body.join('\n'), line: open.line, endLine: l.no });
+        fences.push({ lang: open.lang, source: open.body.join('\n'), line: open.line, endLine: l.no, indent: open.indent });
         open = null;
       } else {
         open.body.push(l.text);
@@ -105,7 +107,7 @@ function scanFences(lines: { text: string; no: number }[]): { marked: Line[]; fe
     }
     const m = FENCE_OPEN.exec(l.text);
     if (m) {
-      open = { char: m[2]![0]!, len: m[2]!.length, lang: m[3] ?? '', line: l.no, body: [] };
+      open = { char: m[2]![0]!, len: m[2]!.length, lang: m[3] ?? '', line: l.no, body: [], indent: m[1]!.length };
       marked.push({ ...l, fenced: true });
       continue;
     }
@@ -113,7 +115,7 @@ function scanFences(lines: { text: string; no: number }[]): { marked: Line[]; fe
   }
   let unclosed: Fence | null = null;
   if (open) {
-    unclosed = { lang: open.lang, source: open.body.join('\n'), line: open.line, endLine: lines[lines.length - 1]?.no ?? open.line };
+    unclosed = { lang: open.lang, source: open.body.join('\n'), line: open.line, endLine: lines[lines.length - 1]?.no ?? open.line, indent: open.indent };
     fences.push(unclosed);
   }
   return { marked, fences, unclosed };
@@ -190,7 +192,7 @@ export function parseSnippet(text: string, file: string): { snippet: ParsedSnipp
   const sections: Section[] = [];
   let current: Section | null = null;
   for (const l of marked) {
-    const h2 = !l.fenced ? /^##\s+(.+?)\s*$/.exec(l.text) : null;
+    const h2 = !l.fenced ? /^##\s+(.+?)(?:\s+#+)?\s*$/.exec(l.text) : null;
     if (h2 && !l.text.startsWith('###')) {
       current = { name: h2[1]!, line: l.no, lines: [] };
       sections.push(current);
@@ -371,7 +373,7 @@ export function parseSnippet(text: string, file: string): { snippet: ParsedSnipp
       sub = null;
     };
     for (const l of wSec.lines) {
-      const h3 = !l.fenced ? /^###\s+(.+?)\s*$/.exec(l.text) : null;
+      const h3 = !l.fenced ? /^###\s+(.+?)(?:\s+#+)?\s*$/.exec(l.text) : null;
       if (h3 && !l.text.startsWith('####')) {
         finish();
         sub = { name: h3[1]!, line: l.no, lines: [] };

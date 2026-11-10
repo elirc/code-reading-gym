@@ -9,10 +9,16 @@ export interface Tok {
   /** 1-based line of the token's first character. */
   line: number;
 }
-export type Family = 'python' | 'js';
+/** 'jsx' is 'js' plus JSX awareness: text between tags is a string, not a run of identifiers. */
+export type Family = 'python' | 'js' | 'jsx';
 
 export function familyOf(fenceLang: string): Family {
-  return fenceLang === 'python' ? 'python' : 'js';
+  if (fenceLang === 'python') return 'python';
+  return fenceLang === 'tsx' || fenceLang === 'jsx' ? 'jsx' : 'js';
+}
+export function familyOfFile(file: string): Family {
+  if (file.endsWith('.py')) return 'python';
+  return /\.(tsx|jsx)$/.test(file) ? 'jsx' : 'js';
 }
 
 const OPERATORS = [
@@ -21,6 +27,9 @@ const OPERATORS = [
   '^=', '++', '--', '<<', '>>', '::', ':=',
 ];
 const REGEX_PREV_KEYWORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'await', 'yield']);
+/** Keywords after which `<Name` starts a JSX element rather than a comparison. */
+const TAG_PREV_KEYWORDS = new Set(['return', 'case', 'default', 'yield', 'await', 'typeof', 'void', 'in', 'of', 'delete', 'new', 'else', 'do']);
+type JsxCtx = { t: 'children' } | { t: 'expr'; depth: number } | { t: 'tag'; closing: boolean };
 const IDENT_START = /[A-Za-z_$À-￿]/;
 const IDENT_PART = /[\w$À-￿]/;
 
@@ -83,10 +92,90 @@ export function tokenize(source: string, family: Family): Tok[] {
     return n;
   };
 
+  // JSX state (family 'jsx' only): which construct the lexer is inside.
+  const jsx = family === 'jsx';
+  const ctx: JsxCtx[] = [];
+  const top = () => ctx[ctx.length - 1];
+  const tagStartsAt = (pos: number): boolean => {
+    const next = src[pos + 1] ?? '';
+    if (next !== '>') {
+      const m = /^<[A-Za-z_$][\w$.:-]*(\s+extends\b|[\s/>])/.exec(src.slice(pos, pos + 160));
+      if (!m || /extends/.test(m[1]!)) return false; // `<T,>(...)` and `<T extends U>` are generics
+    }
+    const prev = toks[toks.length - 1];
+    if (!prev) return true;
+    if (prev.type === 'ident') return TAG_PREV_KEYWORDS.has(prev.text);
+    if (prev.type === 'number' || prev.type === 'string') return false;
+    return !/^(\)|\]|\+\+|--)$/.test(prev.text);
+  };
+
   while (i < n) {
     const c = src[i]!;
+
+    if (jsx && top()?.t === 'children') {
+      if (c === '<') {
+        const closing = src[i + 1] === '/';
+        ctx.push({ t: 'tag', closing });
+        push('punct', i, i + (closing ? 2 : 1), line);
+        i += closing ? 2 : 1;
+        continue;
+      }
+      if (c === '{') {
+        ctx.push({ t: 'expr', depth: 1 });
+        push('punct', i, i + 1, line);
+        i++;
+        continue;
+      }
+      // JSX text: prose for the reader of the page, so it is a string, not code.
+      let k = i;
+      while (k < n && src[k] !== '<' && src[k] !== '{') k++;
+      const text = src.slice(i, k);
+      const lead = text.length - text.trimStart().length;
+      countLines(i, i + lead);
+      if (text.trim() !== '') toks.push({ type: 'string', text: text.trim(), line });
+      countLines(i + lead, k);
+      i = k;
+      continue;
+    }
+
     if (c === '\n') { line++; i++; continue; }
     if (c === ' ' || c === '\t' || c === '\f' || c === '\v') { i++; continue; }
+
+    if (jsx) {
+      const t = top();
+      if (t?.t === 'tag') {
+        if (c === '/' && src[i + 1] === '>') {
+          ctx.pop();
+          push('punct', i, i + 2, line);
+          i += 2;
+          continue;
+        }
+        if (c === '>') {
+          ctx.pop();
+          if (t.closing) { if (top()?.t === 'children') ctx.pop(); } else ctx.push({ t: 'children' });
+          push('punct', i, i + 1, line);
+          i++;
+          continue;
+        }
+        if (c === '{') {
+          ctx.push({ t: 'expr', depth: 1 });
+          push('punct', i, i + 1, line);
+          i++;
+          continue;
+        }
+      } else if (c === '<' && tagStartsAt(i)) {
+        ctx.push({ t: 'tag', closing: false });
+        push('punct', i, i + 1, line);
+        i++;
+        continue;
+      } else if (t?.t === 'expr' && (c === '{' || c === '}')) {
+        t.depth += c === '{' ? 1 : -1;
+        if (t.depth === 0) ctx.pop();
+        push('punct', i, i + 1, line);
+        i++;
+        continue;
+      }
+    }
 
     if (family === 'python') {
       if (c === '#') {

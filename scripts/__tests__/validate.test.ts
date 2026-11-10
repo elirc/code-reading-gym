@@ -27,6 +27,7 @@ const toBug: Mutate = (md) => {
   md = sub(md, /smells: \[.*\]/, 'smells: []');
   md = sub(md, /refactorings: \[.*\]/, 'refactorings: []');
   md = sub(md, 'bug_class: null', 'bug_class: off-by-one');
+  md = sub(md, '- L6-20 | smell |', '- L6-20 | bug |'); // a bug snippet needs a bug-severity comment
   return sub(md, '### Improved version', '### Fixed version');
 };
 const toClean: Mutate = (md) => {
@@ -120,6 +121,9 @@ describe('each rule fires', () => {
     ['plan/mismatch', 'length bucket', (md) => md, { plan: GOLD_SLOT.replace('length: short', 'length: medium') }],
     ['plan/mismatch', 'questions required but absent', (md) => md.slice(0, md.indexOf('## Questions')) + md.slice(md.indexOf('## Review')), { plan: GOLD_SLOT }],
     ['plan/mismatch', 'questions present but slot says none', (md) => md, { plan: GOLD_SLOT.replace('questions: true', 'questions: false') }],
+    ['plan/primary', 'slot primary smell is not the first smell', (md) => md, { plan: GOLD_SLOT.replace('[Flag Argument, Repeated Switches]', '[Repeated Switches, Flag Argument]') }],
+    ['plan/primary', 'slot primary smell not listed', (md) => md, { plan: GOLD_SLOT.replace('[Flag Argument, Repeated Switches]', '[Flag Argument, Deep Nesting]') }],
+    ['plan/typed', 'slot says typed, code is not', (md) => md, { plan: `${GOLD_SLOT}  typed: true\n` }],
     ['plan/unreadable', 'plan is not a slot list', (md) => md, { plan: 'title: not a plan\n' }],
     // ---- code ----
     ['code/fence-lang', 'fence language not allowed for the lang', (md) => sub(md, '## Code\n\n```python', '## Code\n\n```py')],
@@ -159,7 +163,7 @@ describe('each rule fires', () => {
     ['writeup/sections', 'wrong fourth name for the kind', (md) => sub(md, '### Improved version', '### Fixed version')],
     ['writeup/empty', 'empty subsection', (md) => md.slice(0, md.indexOf('- Martin Fowler'))],
     ['writeup/words', 'too few words for mid', (md) => md.slice(0, md.indexOf('Notice also what you did not')) + md.slice(md.indexOf('### Why it matters'))],
-    ['writeup/words', 'too many words for mid', (md) => sub(md, '### Takeaways\n', `### Takeaways\n${'Filler sentence with exactly six words. '.repeat(60)}\n`)],
+    ['writeup/words', 'too many words for mid', (md) => sub(md, '### Why it matters\n', `### Why it matters\n${Array.from({ length: 60 }, (_, i) => `Filler sentence number ${i} has seven words.`).join(' ')}\n\n`)],
     ['writeup/words', 'the range follows the track (mid-sized write-up in a senior slot)', (md) => sub(sub(md, 'level: mid', 'level: senior'), 'id: py-mid-017', 'id: py-senior-017'), { path: 'content/python/senior/py-senior-017.md' }],
     // ---- kind rules ----
     ['kind/smell-fields', 'smell without smells', (md) => sub(md, /smells: \[.*\]/, 'smells: []')],
@@ -208,7 +212,7 @@ describe('each rule fires', () => {
   });
 
   test('harness/json: override without a note, bad JSON, wrong language', () => {
-    for (const json of ['{"mypy": false}', '{"mypy": false, "note": ""}', '{not json', '{"testless": true, "note": "x"}', '{"tsc": false, "note": "x"}', '{"mypy": "no", "note": "x"}']) {
+    for (const json of ['{"mypy": false}', '{"mypy": false, "note": ""}', '{"mypy": false, "note": "n/a"}', '{not json', '{"testless": true, "note": "x"}', '{"tsc": false, "note": "x"}', '{"mypy": "no", "note": "x"}']) {
       const root = goldRoot();
       roots.push(root);
       write(root, 'verify/python/py-mid-017/harness.json', json);
@@ -216,8 +220,15 @@ describe('each rule fires', () => {
     }
     const ok = goldRoot();
     roots.push(ok);
-    write(ok, 'verify/python/py-mid-017/harness.json', '{"mypy": false, "note": "Django stubs are not installed"}');
+    // A well-formed override still fails until the orchestrator grants it in plan/harness-overrides.yaml ...
+    write(ok, 'verify/python/py-mid-017/harness.json', '\uFEFF{"mypy": false, "note": "Django stubs are not installed"}');
+    expect(errorsOf(validateAll({ root: ok }).issues)).toEqual(['harness/override-not-allowed']);
+    // ... and passes once it is granted (a UTF-8 BOM in harness.json is fine).
+    write(ok, 'plan/harness-overrides.yaml', 'py-mid-017: { mypy: false, reason: "no Django stubs" }\n');
     expect(errorsOf(validateAll({ root: ok }).issues)).toEqual([]);
+    // testless and tsc:false together would leave nothing checked.
+    write(ok, 'verify/python/py-mid-017/harness.json', '{"testless": true, "tsc": false, "note": "nothing can be observed here"}');
+    expect(errorsOf(validateAll({ root: ok }).issues)).toContain('harness/json');
   });
 
   test('id/duplicate: two files with the same id', () => {
@@ -235,8 +246,6 @@ describe('warn-level findings do not fail the build', () => {
     ['tell/title', 'one bug_class word in the title', then(toBug, (md) => sub(sub(md, 'bug_class: off-by-one', 'bug_class: cache-invalidation'), 'title: Shipping cost calculator', 'title: Shipping rate cache'))],
     ['front/unknown-field', 'extra front matter field', (md) => sub(md, 'est_minutes: 6', 'est_minutes: 6\nauthor: me')],
     ['front/domain', 'domain outside the pool (no plan)', (md) => sub(md, 'domain: shipping', 'domain: gardening')],
-    ['plan/primary', 'slot primary smell not listed', (md) => md, { plan: GOLD_SLOT.replace('[Flag Argument, Repeated Switches]', '[Flag Argument, Deep Nesting]') }],
-    ['plan/typed', 'slot says typed, code is not', (md) => md, { plan: `${GOLD_SLOT}  typed: true\n` }],
   ];
   test.each(warnCases)('%s: %s', (rule, _name, mutate, opts) => {
     const issues = run(mutate, opts);

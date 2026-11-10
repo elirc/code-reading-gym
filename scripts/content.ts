@@ -1,8 +1,13 @@
-// npm run content [-- --skip-verify] [--only <id|lang|lang/level>] [--concurrency n] [--timeout s] [--no-cache]
+// npm run content [-- --skip-verify] [--only <id|lang|lang/level>] [--jobs n] [--timeout s] [--no-cache]
 // Runs the whole pipeline in order: validate -> verify -> dedupe -> compile. Stops at the first
-// stage that fails. `--only` narrows validate and verify; dedupe and compile always cover the whole
-// library (they are cheap and their output must be complete). The library may be partial during the
-// build-out: only `npm run coverage -- --strict` demands all 800 snippets.
+// stage that fails.
+//
+// validate, dedupe and compile always cover the WHOLE library; `--only` narrows verify alone.
+// compile is gated: it writes nothing unless the whole library validates and every snippet holds a
+// passing verify result for its current content (a cache hit counts). So `--only` and
+// `--skip-verify` save time but can never publish something unchecked.
+// Warnings are printed, not hidden. The library may be partial during the build-out: only
+// `npm run coverage -- --strict` demands all 800 snippets.
 import { main as compile } from './compile.ts';
 import { main as dedupe } from './dedupe.ts';
 import { isMain, parseArgs } from './lib/load.ts';
@@ -10,16 +15,17 @@ import { main as validate } from './validate.ts';
 import { main as verify } from './verify.ts';
 
 export async function main(argv: string[]): Promise<number> {
-  const args = parseArgs(argv, ['only', 'root', 'concurrency', 'timeout', 'batch']);
+  const args = parseArgs(argv, ['only', 'root', 'concurrency', 'jobs', 'timeout', 'batch']);
   const pass = (keys: string[]): string[] => keys.flatMap((k) => (args.values.has(k) ? [`--${k}`, args.values.get(k)!] : []));
+  const flags = (keys: string[]): string[] => keys.filter((k) => args.flags.has(k)).map((k) => `--${k}`);
   const stages: [string, () => Promise<number>][] = [
-    ['validate', () => validate([...pass(['only', 'root']), '--quiet'])],
+    ['validate', () => validate(pass(['root']))],
   ];
   if (!args.flags.has('skip-verify')) {
-    stages.push(['verify', () => verify([...pass(['only', 'root', 'concurrency', 'timeout', 'batch']), ...(args.flags.has('changed') ? ['--changed'] : []), ...(args.flags.has('no-cache') ? ['--no-cache'] : []), '--quiet'])]);
+    stages.push(['verify', () => verify([...pass(['only', 'root', 'concurrency', 'jobs', 'timeout', 'batch']), ...flags(['changed', 'no-cache']), '--quiet'])]);
   }
   stages.push(['dedupe', () => dedupe(pass(['root']))]);
-  stages.push(['compile', () => compile(pass(['root']))]);
+  stages.push(['compile', () => compile([...pass(['root']), ...flags(['no-cache'])])]);
 
   const started = Date.now();
   for (const [name, stage] of stages) {

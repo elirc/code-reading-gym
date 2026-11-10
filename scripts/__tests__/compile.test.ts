@@ -216,7 +216,7 @@ describe('compileAll on the gold snippet', () => {
     root = goldRoot();
     roots.push(root);
     write(root, 'public/data/s/py-mid-999.json', '{"stale":true}\n');
-    const result = await compileAll({ root, hl });
+    const result = await compileAll({ root, hl, gate: false });
     expect(result.errors).toEqual([]);
     expect(result.removed).toEqual(['py-mid-999.json']);
     snippet = JSON.parse(readFileSync(join(root, 'public/data/s/py-mid-017.json'), 'utf8')) as Snippet;
@@ -298,7 +298,7 @@ describe('compileAll on the gold snippet', () => {
 
   test('rebuilding is byte-identical, builtAt included when nothing changed', async () => {
     const before = { i: readFileSync(join(root, 'public/data/index.json'), 'utf8'), s: readFileSync(join(root, 'public/data/s/py-mid-017.json'), 'utf8') };
-    const again = await compileAll({ root, hl });
+    const again = await compileAll({ root, hl, gate: false });
     expect(again.written).toBe(0);
     expect(readFileSync(join(root, 'public/data/index.json'), 'utf8')).toBe(before.i);
     expect(readFileSync(join(root, 'public/data/s/py-mid-017.json'), 'utf8')).toBe(before.s);
@@ -316,7 +316,7 @@ describe('compileAll on a mixed library', () => {
     ] as const) {
       addMini(root, { id, lang, level, kind: id === 'ts-mid-003' ? 'bug' : 'clean', fence, code, improved: id === 'ts-mid-003' ? `${code}\nexport const fixed = true;` : undefined }, {});
     }
-    const result = await compileAll({ root, hl });
+    const result = await compileAll({ root, hl, gate: false });
     expect(result.errors).toEqual([]);
     expect(result.index.snippets.map((s) => s.id)).toEqual(['py-mid-017', 'ts-junior-002', 'ts-junior-010', 'ts-mid-003', 'react-junior-005', 'react-senior-001', 'node-junior-002']);
     const clean = result.snippets.find((s) => s.id === 'ts-junior-002')!;
@@ -334,8 +334,74 @@ describe('compileAll on a mixed library', () => {
   test('a snippet that cannot be compiled fails the build and nothing is written', async () => {
     const root = goldRoot((md) => sub(md, '## Review\n', '## Reviews\n'));
     roots.push(root);
-    const result = await compileAll({ root, hl });
+    const result = await compileAll({ root, hl, gate: false });
     expect(result.errors).toHaveLength(1);
     expect(existsSync(join(root, 'public/data/index.json'))).toBe(false);
+  });
+});
+
+describe('red-team regressions: compile', () => {
+  test('finding 5: a very long line is tokenised completely (no 500 ms cut-off)', () => {
+    const source = `const xs = [${Array.from({ length: 3000 }, (_, i) => `'v${i}'`).join(', ')}];`;
+    const [html] = hl.lines(source, 'typescript');
+    // Every string literal keeps its string colour; a timed-out line would end in one plain run.
+    expect(html!.match(/<span /g)!.length).toBeGreaterThan(3000);
+    expect(html).toContain('v2999');
+  });
+
+  test('contextHtml is sanitized inline HTML rendered from context', async () => {
+    const root = goldRoot((md) => sub(md, /^context: .*$/m, 'context: Pricing helper called from `checkout` and <b>the cart</b> preview.'));
+    roots.push(root);
+    const result = await compileAll({ root, hl, gate: false });
+    const s = result.snippets[0]!;
+    expect(s.context).toBe('Pricing helper called from `checkout` and <b>the cart</b> preview.');
+    expect(s.contextHtml).toBe('Pricing helper called from <code>checkout</code> and &#x3C;b>the cart&#x3C;/b> preview.');
+  });
+
+  test('finding 20: only #/s/<id> hash links survive', () => {
+    const html = renderBlock('[a](#verdict) [b](#/s/py-mid-017) [c](#user-content-fn-1) [d](#/browse)', hl);
+    expect(html.match(/<a /g)).toHaveLength(1);
+    expect(html).toContain('<a href="#/s/py-mid-017">b</a>');
+  });
+
+  test('finding 23: unchanged snippets come from the incremental cache and produce identical output', async () => {
+    const root = goldRoot();
+    roots.push(root);
+    const first = await compileAll({ root, hl, gate: false });
+    expect(first.reused).toBe(0);
+    const json = readFileSync(join(root, 'public/data/s/py-mid-017.json'), 'utf8');
+    const second = await compileAll({ root, hl, gate: false });
+    expect(second.reused).toBe(1);
+    expect(second.written).toBe(0);
+    expect(readFileSync(join(root, 'public/data/s/py-mid-017.json'), 'utf8')).toBe(json);
+    // an edit to the .md recompiles it
+    write(root, 'content/python/mid/py-mid-017.md', sub(readFileSync(join(root, 'content/python/mid/py-mid-017.md'), 'utf8'), 'est_minutes: 6', 'est_minutes: 7'));
+    const third = await compileAll({ root, hl, gate: false });
+    expect(third.reused).toBe(0);
+    expect(third.snippets[0]!.estMinutes).toBe(7);
+    // --no-cache recompiles and still agrees
+    const fourth = await compileAll({ root, hl, gate: false, cache: false });
+    expect(fourth.reused).toBe(0);
+    expect(fourth.written).toBe(0);
+  });
+
+  test('finding 22: two fresh builds of the same content differ only in builtAt', async () => {
+    const a = goldRoot();
+    const b = goldRoot();
+    roots.push(a, b);
+    await compileAll({ root: a, hl, gate: false });
+    await compileAll({ root: b, hl, gate: false });
+    expect(readFileSync(join(a, 'public/data/s/py-mid-017.json'), 'utf8')).toBe(readFileSync(join(b, 'public/data/s/py-mid-017.json'), 'utf8'));
+    const strip = (root: string) => ({ ...(JSON.parse(readFileSync(join(root, 'public/data/index.json'), 'utf8')) as IndexFile), builtAt: '' });
+    expect(strip(a)).toEqual(strip(b));
+  });
+
+  test('blocker 4: the gate refuses an unverified or invalid library and writes nothing', async () => {
+    const root = goldRoot();
+    roots.push(root);
+    const refused = await compileAll({ root, hl });
+    expect(refused.errors.map((e) => e.file)).toEqual(['gate']);
+    expect(refused.errors[0]!.message).toMatch(/no passing verify result/);
+    expect(existsSync(join(root, 'public/data'))).toBe(false);
   });
 });

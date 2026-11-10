@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.app.json --noEmit && vite build",
+    "build": "npm run compile && tsc -p tsconfig.app.json --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --config vitest.config.ts",
     "e2e": "playwright test",
@@ -15,7 +15,10 @@
     "compile": "tsx scripts/compile.ts",
     "dedupe": "tsx scripts/dedupe.ts",
     "coverage": "tsx scripts/coverage.ts",
-    "content": "tsx scripts/content.ts"
+    "content": "tsx scripts/content.ts",
+    "lines": "tsx scripts/lines.ts",
+    "extract": "tsx scripts/extract.ts",
+    "test:scripts": "vitest run --config scripts/vitest.scripts.config.ts"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -37,6 +40,7 @@
     "express": "^5.3.0",
     "fastify": "^5.12.8",
     "jsdom": "^29.1.1",
+    "prettier": "^3.9.10",
     "rehype-stringify": "^10.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
