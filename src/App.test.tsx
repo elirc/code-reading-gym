@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { getPrefs, setPrefs } from './lib/prefs';
 import { LOCAL_PROGRESS_KEY } from './progress/LocalStore';
+import { ErrorBoundary } from './components/ui';
+import { setSearchQuery } from './lib/session';
 import { getProgress } from './progress/state';
+import { serializeProgress } from './progress/validate';
 import type { ProgressMap } from './progress/types';
 import { metas, snippet, stubFetch, type FetchStub } from './test/fixtures';
 import { viewport } from './test/setup';
@@ -51,7 +54,17 @@ function spoilers(id: string): string[] {
   return [s.headline, ...s.tags, ...s.smells, ...s.refactorings, ...(s.bugClass ? [s.bugClass] : []), ...s.review.map((c) => strip(c.html).slice(0, 30)), strip(s.writeup[0]!.html).slice(0, 40)];
 }
 
+/** What leaves the page by other routes: localStorage and the "Copy progress" text. */
+function storedText(): string {
+  const storage = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.getItem(window.localStorage.key(i)!) ?? '').join('\n');
+  return [storage, serializeProgress(getProgress())].join('\n');
+}
+
 function expectNoSpoilers(id: string, opts: { kindWord?: boolean } = {}) {
+  // Storage and the export text: no spoiler string, and no answer correctness before reveal.
+  const kept = storedText().toLowerCase();
+  for (const s of spoilers(id)) expect(kept, `spoiler "${s}" is in storage or the export`).not.toContain(s.toLowerCase());
+  expect(kept).not.toContain('correct');
   const text = pageText().toLowerCase();
   for (const s of spoilers(id)) expect(text, `spoiler "${s}" is in the page`).not.toContain(s.toLowerCase());
   if (opts.kindWord !== false) expect(text).not.toMatch(new RegExp(`\\b${snippet(id).kind}\\b`));
@@ -102,7 +115,10 @@ describe('exercise flow: read → answer → reveal', () => {
     await user.click(within(panel).getByRole('radio', { name: 'The full standard US rate' }));
     await user.click(lock);
     expect(within(panel).getByText(/Answer locked in/)).toBeInTheDocument();
-    expect(getProgress()[GOLD]?.answers?.q1).toEqual({ correct: false, value: 2 });
+    // Only the value is stored: correctness does not exist anywhere yet.
+    expect(getProgress()[GOLD]?.answers?.q1).toMatchObject({ value: 2 });
+    expect(getProgress()[GOLD]?.answers?.q1).not.toHaveProperty('correct');
+    expect(storedText()).not.toContain('correct');
     // Nothing on the page says whether that was right.
     expect(document.body.textContent).not.toMatch(/\bCorrect\b|\bMissed\b|Correct answer/);
     expect(pageText()).not.toContain('zeroes the cost');
@@ -117,7 +133,8 @@ describe('exercise flow: read → answer → reveal', () => {
     await user.click(within(code).getByRole('button', { name: 'Line 27' }));
     expect(within(panel).getByText('Selected: line 28')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Lock in answer' }));
-    expect(getProgress()[GOLD]?.answers?.q2).toEqual({ correct: true, value: [28] });
+    expect(getProgress()[GOLD]?.answers?.q2).toMatchObject({ value: [28] });
+    expect(storedText()).not.toContain('correct');
 
     // Q3 (short): type an answer but do not lock it; reveal keeps complete drafts.
     await user.click(within(panel).getByRole('button', { name: 'Question 3' }));
@@ -150,7 +167,7 @@ describe('exercise flow: read → answer → reveal', () => {
     await user.click(within(items[2]!).getByRole('button', { name: 'I had it' }));
     expect(within(screen.getAllByRole('listitem').filter((li) => li.className === 'result')[2]!).getByText('Correct')).toBeInTheDocument();
     expect(within(verdict).getByText('Questions: 2 of 3 correct')).toBeInTheDocument();
-    expect(getProgress()[GOLD]).toMatchObject({ status: 'revealed', answers: { q3: { correct: true, value: { text: 'Use a rate table', graded: true } } } });
+    expect(getProgress()[GOLD]).toMatchObject({ status: 'revealed', answers: { q1: { value: 2, correct: false }, q2: { value: [28], correct: true }, q3: { correct: true, value: 'Use a rate table' } } });
   });
 
   it('renders review comments on a separate annotated copy, in line order, and leaves the original untouched', async () => {
@@ -176,7 +193,7 @@ describe('exercise flow: read → answer → reveal', () => {
       'Smell comment, lines 6–20',
       'Smell comment, line 23',
       'Design comment, lines 22–29',
-      'Praise comment, lines 1–31',
+      'Praise comment, whole file',
       'Question comment, line 31',
     ]);
     // Every pill has a text label.
@@ -185,11 +202,32 @@ describe('exercise flow: read → answer → reveal', () => {
     // The thread sits directly under its last referenced line.
     expect(threads[1]!.closest('.thread-slot')!.previousElementSibling!.textContent).toContain('total_weight += item');
 
-    // Comments only: collapses to commented ranges with context.
-    await user.click(within(annotated.parentElement!).getByRole('switch', { name: 'Comments only' }));
-    expect(within(annotated).getAllByRole('article')).toHaveLength(gold.review.length);
-    expect(annotated.querySelectorAll('.cl').length).toBeLessThan(31);
-    expect(within(annotated).getAllByText(/hidden$/).length).toBeGreaterThan(0);
+    // The whole-file praise does not tint rows: line 21 is covered by nothing else.
+    const row = (n: number) => [...annotated.querySelectorAll('.cl')].find((el) => el.querySelector('.ln')?.textContent === String(n))!;
+    expect(row(21)).not.toHaveClass('is-tint');
+    expect(row(23)).toHaveClass('is-tint', 'mark-amber');
+    expect(within(threads[5]!).getByRole('button', { name: 'Whole file' })).toBeInTheDocument();
+    expect(screen.getByText('Annotated copy')).toBeInTheDocument();
+  });
+
+  it('"Comments only" keeps commented ranges whole and lets each hidden stretch be opened', async () => {
+    viewport.desktop = true;
+    const { user } = await openExercise('node-senior-012');
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    const annotated = await screen.findByRole('region', { name: /Annotated copy/ });
+    expect(annotated.querySelectorAll('.cl')).toHaveLength(218);
+    await user.click(screen.getByRole('switch', { name: 'Comments only' }));
+    const lines = () => [...annotated.querySelectorAll('.cl > .ln')].map((el) => Number(el.textContent));
+    expect(lines().length).toBeLessThan(218);
+    expect(within(annotated).getAllByRole('article')).toHaveLength(7);
+    // The 13-line range 46-58 is shown in full, with two lines of context on each side.
+    for (let n = 44; n <= 60; n++) expect(lines()).toContain(n);
+    // Hidden stretches are buttons that open them.
+    const gap = within(annotated).getByRole('button', { name: /^Show lines 67–99/ });
+    await user.click(gap);
+    expect(lines()).toContain(80);
+    expect(within(annotated).queryByRole('button', { name: /^Show lines 67–99/ })).not.toBeInTheDocument();
+    expect(within(annotated).getAllByRole('button', { name: /^Show lines/ }).length).toBeGreaterThan(0);
   });
 
   it('shows the write-up with an Improved / Diff / Original toggle', async () => {
@@ -293,14 +331,16 @@ describe('spoiler safety outside the exercise', () => {
 
     // Searching for a headline or a tag finds nothing until that snippet is revealed.
     const search = screen.getByRole('searchbox', { name: 'Search snippets' });
+    // (The list follows the search box a moment after the last keystroke.)
     await user.type(search, 'pricing rules');
-    expect(screen.getByText(/No snippets match/)).toBeInTheDocument();
+    expect(await screen.findByText(/No snippets match/)).toBeInTheDocument();
     await user.clear(search);
+    await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('link')).toHaveLength(metas.length));
     await user.type(search, 'flag-argument');
-    expect(screen.getByText(/No snippets match/)).toBeInTheDocument();
+    expect(await screen.findByText(/No snippets match/)).toBeInTheDocument();
     await user.clear(search);
     await user.type(search, 'shipping');
-    expect(within(screen.getByRole('list')).getAllByRole('link')).toHaveLength(1);
+    await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('link')).toHaveLength(1));
     check();
   });
 
@@ -309,8 +349,8 @@ describe('spoiler safety outside the exercise', () => {
     const { user } = await open('#/browse');
     const search = await screen.findByRole('searchbox', { name: 'Search snippets' });
     await user.type(search, 'pricing rules');
+    await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('link')).toHaveLength(1));
     const rows = within(screen.getByRole('list')).getAllByRole('link');
-    expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent(gold.headline);
     // Other snippets are still protected.
     const other = metas.find((m) => m.id === 'ts-junior-003')!;
@@ -471,7 +511,7 @@ describe('code viewer preferences', () => {
   it('changes the code font size between 12 and 18 px and uses the right tab width', async () => {
     const { user } = await openExercise();
     const region = screen.getByRole('region', { name: /^Code:/ });
-    expect(region.style.getPropertyValue('--code-fs')).toBe('14px');
+    expect(region.style.getPropertyValue('--code-fs')).toBe('13px'); // phone default
     expect(region.style.tabSize).toBe('4');
     const bigger = screen.getByRole('button', { name: 'Larger code text' });
     for (let i = 0; i < 6; i++) if (!bigger.hasAttribute('disabled')) await user.click(bigger);
@@ -520,6 +560,10 @@ describe('settings', () => {
   it('copies progress as JSON and merges pasted progress after validating it', async () => {
     window.localStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify({ [GOLD]: { status: 'opened', updatedAt: '2026-11-01T00:00:00.000Z' } }));
     const { user } = await open('#/settings');
+    await waitFor(() => expect(fetchStub.calls.some((u) => u.endsWith('index.json'))).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20)); // let the library index land: imports are checked against it
+    });
     // user-event installs its own clipboard stub in setup(), so ours goes in afterwards.
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -548,11 +592,16 @@ describe('settings', () => {
           [GOLD]: { status: 'revealed', updatedAt: '2026-11-05T00:00:00.000Z', bookmarked: true },
           'ts-junior-003': { status: 'opened', updatedAt: '2026-11-04T00:00:00.000Z' },
           broken: { status: 'weird' },
+          'zz-not-in-library': { status: 'revealed', updatedAt: '2026-11-04T00:00:00.000Z' },
+          constructor: { status: 'revealed', updatedAt: '2026-11-04T00:00:00.000Z' },
         },
       }),
     );
     await user.click(importBtn);
-    expect(screen.getByText(/Read 2 records; 2 were newer.*1 invalid entry was ignored/)).toBeInTheDocument();
+    expect(screen.getByText(/Read 2 records; 2 had something new and were merged\. 3 invalid or unknown entries were ignored/)).toBeInTheDocument();
+    // Unknown ids never reach storage (council spec #12).
+    expect(Object.keys(JSON.parse(window.localStorage.getItem(LOCAL_PROGRESS_KEY) ?? '{}') as object).sort()).toEqual([GOLD, 'ts-junior-003']);
+    expect(screen.getByText('Local only')).toBeInTheDocument();
     expect(getProgress()[GOLD]).toMatchObject({ status: 'revealed', bookmarked: true });
     expect(JSON.parse(window.localStorage.getItem(LOCAL_PROGRESS_KEY) ?? '{}')).toHaveProperty('ts-junior-003');
   });
@@ -593,5 +642,234 @@ describe('hosting constraints', () => {
     await go('#/settings');
     await user.click(await screen.findByRole('button', { name: 'Copy progress' }));
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('council regressions', () => {
+  it('reveal does not grade a half-ticked multi-select that was never locked (spec #13)', async () => {
+    const { user } = await openExercise('ts-junior-003');
+    await user.click(screen.getByRole('button', { name: 'Questions (2)' }));
+    await user.click(screen.getByRole('button', { name: 'Question 2' }));
+    await user.click(screen.getAllByRole('checkbox')[0]!);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    const verdict = await screen.findByRole('region', { name: 'Verdict' });
+    expect(within(verdict).getByText(/Questions: none answered/)).toBeInTheDocument();
+    const items = within(screen.getByRole('region', { name: 'Question results' })).getAllByRole('listitem');
+    expect(within(items[1]!).getByText('Skipped')).toBeInTheDocument();
+    expect(getProgress()['ts-junior-003']?.answers).toBeUndefined();
+  });
+
+  it('a line question takes at most five lines (orchestrator decision 4)', async () => {
+    const { user } = await openExercise();
+    await user.click(screen.getByRole('button', { name: 'Questions (3)' }));
+    await user.click(screen.getByRole('button', { name: 'Question 2' }));
+    expect(screen.getByText(/Pick up to 5 lines/)).toBeInTheDocument();
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) await user.click(screen.getByRole('button', { name: `Line ${n}` }));
+    expect(screen.getByText(/^Selected: line 1–5 \(5 of 5/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Line 6' })).toHaveAttribute('aria-pressed', 'false');
+    // Shift-click cannot exceed the cap either.
+    await user.click(screen.getByRole('button', { name: 'Clear lines' }));
+    await user.click(screen.getByRole('button', { name: 'Line 10' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('button', { name: 'Line 31' }));
+    await user.keyboard('{/Shift}');
+    expect(document.querySelectorAll('.cl.is-picked')).toHaveLength(5);
+  });
+
+  it('Shift+R and Caps Lock still reveal (spec #15)', async () => {
+    const { user } = await openExercise();
+    await user.keyboard('{Shift>}R{/Shift}');
+    expect(await screen.findByRole('region', { name: 'Verdict' })).toBeInTheDocument();
+    await go('#/s/ts-junior-003');
+    await screen.findByRole('region', { name: /^Code: Paginated/ });
+    await user.keyboard('R'); // Caps Lock: upper-case key without Shift
+    expect(getProgress()['ts-junior-003']?.status).toBe('revealed');
+  });
+
+  it('a stale search does not disable previous / next; an active one is shown and can be cleared (spec #14)', async () => {
+    setSearchQuery('zzz nothing matches this');
+    const { user } = await openExercise();
+    expect(screen.getByRole('button', { name: 'Next in list' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Previous in list' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+    await user.keyboard('j');
+    await screen.findByRole('region', { name: /^Code: Paginated/ });
+
+    // A search that does include this snippet narrows the list, and says so.
+    act(() => setSearchQuery('paginated'));
+    expect(screen.getByText(/Search:/)).toHaveTextContent('paginated');
+    expect(screen.getByRole('button', { name: 'Next in list' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('button', { name: 'Next in list' })).toBeEnabled();
+  });
+
+  it('saves a note without a blur: after a pause, and when the field unmounts (spec #5)', async () => {
+    const { user, unmount } = await openExercise();
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    const note = await screen.findByRole('textbox', { name: 'Your note' });
+    await user.type(note, 'typed but never blurred');
+    await waitFor(() => expect(getProgress()[GOLD]?.note).toBe('typed but never blurred'), { timeout: 2000 });
+    expect(note).toHaveFocus();
+    // Tab switch on a phone unmounts the panel: the pending text is flushed at once.
+    await user.type(note, ' more');
+    await user.click(screen.getByRole('tab', { name: 'Code' }));
+    expect(getProgress()[GOLD]?.note).toBe('typed but never blurred more');
+    await user.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(screen.getByRole('textbox', { name: 'Your note' })).toHaveValue('typed but never blurred more');
+    // pagehide flushes too.
+    await user.type(screen.getByRole('textbox', { name: 'Your note' }), '!');
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    expect(getProgress()[GOLD]?.note).toBe('typed but never blurred more!');
+    // Clearing the note is stored as a tombstone, not as "no note".
+    await user.clear(screen.getByRole('textbox', { name: 'Your note' }));
+    unmount();
+    expect(getProgress()[GOLD]?.note).toBe('');
+  });
+
+  it('a snippet file with the wrong shape shows the retry card and writes nothing (spec #7)', async () => {
+    const { user } = await open('#/browse');
+    await screen.findByRole('list');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'ts-junior-003' }), { status: 200 })));
+    await go('#/s/ts-junior-003');
+    expect(await screen.findByRole('heading', { name: 'This exercise did not load' })).toBeInTheDocument();
+    expect(getProgress()['ts-junior-003']).toBeUndefined();
+    fetchStub = stubFetch();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: /^Code:/ })).toBeInTheDocument();
+  });
+
+  it('a render error shows a way home instead of a blank page (spec #7)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const Boom = (): never => {
+      throw new Error('boom');
+    };
+    render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on this screen');
+    expect(screen.getByRole('link', { name: 'Go home' })).toHaveAttribute('href', '#/');
+  });
+
+  it('keeps one original code view through reveal and tab switches: highlights survive (spec #10)', async () => {
+    const { user } = await openExercise();
+    const before = screen.getByRole('region', { name: /^Code:/ });
+    await user.click(within(before).getByRole('button', { name: 'Line 6' }));
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    await screen.findByRole('region', { name: 'Verdict' });
+    // Phone: parked (hidden from the accessibility tree) but the same DOM node, never remounted.
+    expect(document.getElementById('code-region')).toBe(before);
+    expect(before.closest('.ex-code')).toHaveAttribute('hidden');
+    await user.click(screen.getByRole('tab', { name: 'Code' }));
+    expect(screen.getByRole('region', { name: /^Code:/ })).toBe(before);
+    expect(screen.getByRole('button', { name: 'Line 6' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Write-up' }));
+    await user.click(screen.getByRole('tab', { name: 'Code' }));
+    expect(screen.getByRole('button', { name: 'Line 6' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('line numbers are one tab stop with arrow-key movement, and there are skip links (ux M4)', async () => {
+    const { user } = await openExercise();
+    const code = screen.getByRole('region', { name: /^Code:/ });
+    const stops = () => within(code).getAllByRole('button', { name: /^Line \d+$/ }).filter((b) => b.tabIndex === 0);
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toHaveAccessibleName('Line 1');
+    stops()[0]!.focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Line 3' })).toHaveFocus();
+    expect(stops().map((b) => b.getAttribute('aria-label'))).toEqual(['Line 3']);
+    await user.keyboard('{End}');
+    expect(screen.getByRole('button', { name: 'Line 31' })).toHaveFocus();
+    await user.keyboard('{Home}{ArrowUp}');
+    expect(screen.getByRole('button', { name: 'Line 1' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Skip to code' }));
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Skip to review' })).not.toBeInTheDocument();
+    await user.keyboard('r');
+    await user.click(await screen.findByRole('button', { name: 'Skip to review' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: gold.headline })).toHaveFocus());
+  });
+
+  it('announces the reveal, kind included, in a live region (ux minor 10)', async () => {
+    const { user } = await openExercise();
+    const live = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent ?? '');
+    expect(live().join('')).not.toContain('Review revealed');
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    await screen.findByRole('region', { name: 'Verdict' });
+    expect(live()).toContain(`Review revealed: Smell. ${gold.headline}`);
+  });
+
+  it('on the phone sheet, Lock in is the only filled button; Reveal is outlined (ux minor 11)', async () => {
+    const { user } = await openExercise();
+    expect(screen.getByRole('button', { name: 'Reveal review' })).toHaveClass('btn-primary');
+    await user.click(screen.getByRole('button', { name: 'Questions (3)' }));
+    expect(screen.getByRole('button', { name: 'Reveal review' })).toHaveClass('btn-outline');
+    expect(screen.getByRole('button', { name: 'Reveal review' })).not.toHaveClass('btn-primary');
+    expect(screen.getByRole('button', { name: 'Lock in answer' })).toHaveClass('btn-primary');
+    // The context line collapses while the sheet is open, and can be brought back.
+    expect(document.querySelector('.ex-sub')).toHaveClass('is-collapsed');
+    await user.click(screen.getByRole('button', { name: 'Show context' }));
+    expect(document.querySelector('.ex-sub')).not.toHaveClass('is-collapsed');
+  });
+
+  it('renders the context line as inline HTML when the pipeline provides it (spec #16)', async () => {
+    await openExercise('node-mid-005');
+    const context = document.getElementById('ex-context')!;
+    expect(context.querySelector('code')).toHaveTextContent('POST /me/avatar');
+    expect(context.textContent).not.toContain('`');
+    await go(`#/s/${GOLD}`);
+    expect(await screen.findByText(gold.context)).toBeInTheDocument(); // plain text when there is no contextHtml
+  });
+
+  it('uses the tabbed layout below the desktop breakpoint and two panes above it (ux M2)', async () => {
+    const { user, unmount } = await openExercise();
+    await user.click(screen.getByRole('button', { name: 'Reveal review' }));
+    expect(await screen.findByRole('tablist', { name: 'Exercise views' })).toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    unmount();
+    viewport.desktop = true;
+    render(<App />);
+    expect(await screen.findByRole('separator', { name: 'Resize the review pane' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Exercise views' })).not.toBeInTheDocument();
+  });
+
+  it('checks answers that reach a revealed record without a verdict (synced from another device)', async () => {
+    window.localStorage.setItem(
+      LOCAL_PROGRESS_KEY,
+      JSON.stringify({ [GOLD]: { status: 'revealed', updatedAt: '2026-11-02T00:00:00.000Z', answers: { q1: { value: 1, at: '2026-11-01T00:00:00.000Z' }, q2: { value: [3], at: '2026-11-01T00:00:00.000Z' } } } }),
+    );
+    viewport.desktop = true; // two panes: the code region is visible beside the review
+    await openExercise();
+    const verdict = await screen.findByRole('region', { name: 'Verdict' });
+    await waitFor(() => expect(within(verdict).getByText('Questions: 1 of 2 correct, 1 skipped')).toBeInTheDocument());
+    expect(getProgress()[GOLD]?.answers).toMatchObject({ q1: { value: 1, correct: true, at: '2026-11-01T00:00:00.000Z' }, q2: { correct: false } });
+  });
+
+  it('opening an exercise that already has a record writes nothing (spec #2)', async () => {
+    const record = { status: 'revealed', updatedAt: '2026-11-02T00:00:00.000Z', note: 'keep me', noteAt: '2026-11-02T00:00:00.000Z', bookmarked: true, bookmarkedAt: '2026-11-02T00:00:00.000Z' };
+    window.localStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify({ 'react-mid-008': record }));
+    viewport.desktop = true;
+    await openExercise('react-mid-008');
+    await screen.findByRole('region', { name: 'Verdict' });
+    expect(JSON.parse(window.localStorage.getItem(LOCAL_PROGRESS_KEY) ?? '{}')).toEqual({ 'react-mid-008': record });
+  });
+
+  it('Browse shows one page of rows and adds more on demand (spec #8)', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({ ...metas[0]!, id: `py-junior-${String(i + 100)}`, title: `Generated snippet ${i + 1}` }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 1, builtAt: 'x', snippets: many }), { status: 200 })));
+    const { user } = await open('#/browse');
+    const list = await screen.findByRole('list');
+    expect(within(list).getAllByRole('link')).toHaveLength(60);
+    expect(screen.getByText('150 of 150 snippets')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show 60 more' }));
+    expect(within(list).getAllByRole('link')).toHaveLength(120);
+    await user.click(screen.getByRole('button', { name: 'Show 30 more' }));
+    expect(within(list).getAllByRole('link')).toHaveLength(150);
+    expect(screen.queryByRole('button', { name: /^Show \d+ more/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Search snippets' }), 'snippet 15');
+    await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('link')).toHaveLength(3)); // 15, 115 and 150
   });
 });

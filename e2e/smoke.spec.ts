@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { blockFonts, codeTheme, expectNoHorizontalScroll, indexFile, isPhone, loadSnippet, mockData, openExercise, pageText, trackExternalRequests } from './helpers';
+import { blockFonts, codeTheme, hexToRgb, storageText, expectNoHorizontalScroll, indexFile, isPhone, loadSnippet, mockData, openExercise, pageText, trackExternalRequests } from './helpers';
 
 const GOLD = 'py-mid-017';
 const gold = loadSnippet(GOLD);
 const metas = indexFile.snippets;
 
-const hexToRgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
 
 test.beforeEach(async ({ page }) => {
   await mockData(page);
@@ -115,7 +114,7 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   if (phone) {
     const tabs = page.getByRole('tablist', { name: 'Exercise views' });
     await expect(tabs.getByRole('tab', { name: 'Review' })).toHaveAttribute('aria-selected', 'true');
-    await expect(code).toHaveCount(0);
+    await expect(code).toBeHidden(); // parked, not unmounted
     // The original code view is a separate tab and carries no comments.
     await tabs.getByRole('tab', { name: 'Code' }).click();
     await expect(code).toBeVisible();
@@ -139,8 +138,10 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   expect(threadBox.x + threadBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   await page.getByRole('switch', { name: 'Comments only' }).click();
-  await expect(annotated.getByText(/hidden$/).first()).toBeVisible();
+  // Every line of this snippet sits in or next to a focused comment, so nothing collapses here
+  // (the whole-file praise does not count); the cards all stay.
   await expect(annotated.getByRole('article')).toHaveCount(gold.review.length);
+  await expect(annotated.getByRole('button', { name: 'Whole file' })).toBeVisible();
   await expectNoHorizontalScroll(page, 'comments only');
 
   // ---- Write-up + diff ----
@@ -256,6 +257,10 @@ test('pre-reveal DOM, title and URL carry no spoilers', async ({ page }) => {
     for (const sp of spoilers) expect(text, `"${sp}" on ${m.id} before reveal`).not.toContain(sp);
     expect(text, `kind word on ${m.id}`).not.toMatch(new RegExp(`\\b${s.kind}\\b`));
     expect(text).not.toContain('pill-');
+    // Storage is part of the surface: no spoiler text and no answer correctness before reveal.
+    const kept = await storageText(page);
+    for (const sp of spoilers) expect(kept, `"${sp}" in storage for ${m.id}`).not.toContain(sp);
+    expect(kept).not.toContain('correct');
     expect(await page.locator('.thread, .verdict, .writeup, [data-crg-improved]').count()).toBe(0);
 
     const q = page.getByRole('button', { name: /^Questions \(/ });
@@ -330,6 +335,7 @@ test('touch targets are at least 44 px on the phone', async ({ page }, info) => 
     page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, [role="tab"], [role="switch"]')]
         .filter((el) => !el.classList.contains('ln')) // line numbers are as tall as a line of code by design
+        .filter((el) => !el.classList.contains('skip-link')) // off-screen until focused
         .filter((el) => !el.closest('.qoption')) // the whole option row is the target, not the bare input
         .map((el) => ({ el, r: el.getBoundingClientRect() }))
         .filter(({ r }) => r.width > 0 && r.height > 0 && (r.height < 43.5 || r.width < 43.5))

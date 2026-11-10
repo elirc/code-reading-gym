@@ -54,6 +54,15 @@ const TEXT_PAIRS: [string, string][] = [
   ['--code-ln', '--code-tint'],
   ['--diff-add', '--code-tint'],
   ['--diff-del', '--code-tint'],
+  // diff rows: sign, line numbers and plain code text on the added / removed tints
+  ['--diff-add', '--diff-add-bg'],
+  ['--diff-del', '--diff-del-bg'],
+  ['--code-ln', '--diff-add-bg'],
+  ['--code-ln', '--diff-del-bg'],
+  ['--code-fg', '--diff-add-bg'],
+  ['--code-fg', '--diff-del-bg'],
+  // placeholders (search, jump to line, textareas)
+  ['--text-3', '--surface'],
   ...TONES.map((t): [string, string] => [`--pill-${t}-fg`, `--pill-${t}-bg`]),
 ];
 
@@ -67,6 +76,11 @@ const UI_PAIRS: [string, string][] = [
   ['--focus', '--surface'],
   ['--focus', '--bg'],
   ['--focus', '--code-bg'],
+  // switch thumb (off) on its track, empty progress track outline on the page
+  ['--text-2', '--surface-2'],
+  ['--border-strong', '--surface-2'],
+  ['--mark-green', '--diff-add-bg'],
+  ['--mark-red', '--diff-del-bg'],
   ...TONES.flatMap((t): [string, string][] => [
     [`--mark-${t}`, '--code-bg'],
     [`--mark-${t}`, '--code-tint'],
@@ -92,6 +106,28 @@ describe.each(['light', 'dark'] as const)('%s theme contrast', (theme) => {
 
   it.each(UI_PAIRS)('UI %s on %s is at least 3:1', (fg, bg) => {
     expect(contrast(value(fg), value(bg))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps diff row tints between the code background and the standard tint in luminance', () => {
+    // Syntax token colors are contrast-checked at build time against --code-bg and --code-tint only.
+    // Contrast depends on luminance alone, so any background whose luminance lies between those two
+    // is at least as readable as the worse of them.
+    const lo = Math.min(luminance(value('--code-bg')), luminance(value('--code-tint')));
+    const hi = Math.max(luminance(value('--code-bg')), luminance(value('--code-tint')));
+    for (const name of ['--diff-add-bg', '--diff-del-bg']) {
+      const l = luminance(value(name));
+      expect(l, name).toBeGreaterThanOrEqual(lo);
+      expect(l, name).toBeLessThanOrEqual(hi);
+    }
+    // ...and the two tints are told apart from each other and from an unchanged row by hue.
+    expect(value('--diff-add-bg')).not.toBe(value('--diff-del-bg'));
+    expect(value('--diff-add-bg')).not.toBe(value('--code-bg'));
+  });
+
+  it('styles every placeholder with a checked token (council ux minor 5)', () => {
+    const app = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    expect(app).toMatch(/(^|\n)::placeholder \{\s*color: var\(--text-3\);\s*opacity: 1;/);
+    expect(app).toMatch(/(^|\n)code \{[^}]*font-variant-ligatures: none;/);
   });
 
   it('uses the highlighter surface colors unchanged', () => {

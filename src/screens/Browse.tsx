@@ -2,7 +2,7 @@
 // SPOILER RULE: a row shows title, language, track, lines and status. The headline is added only for
 // snippets the learner has revealed. Kind appears only when "show kind before reading" is on.
 // Topic and kind filters are rendered only while practice mode is on.
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Icon, MAIN_ID, Pill, Switch, TopNav } from '../components/ui';
 import { useDocumentTitle, useIsDesktop } from '../lib/hooks';
 import { KIND_LABEL, KIND_TONE, LANG_LABEL, LENGTH_LABEL, LEVEL_LABEL, STATUS_LABEL, TOPIC_LABEL } from '../lib/labels';
@@ -11,11 +11,13 @@ import { EMPTY_FILTERS, LENGTHS, STATUS_FILTERS, setFilters, setPrefs, usePrefs,
 import { hrefFor } from '../lib/router';
 import { setSearchQuery, takeSearchFocusRequest, useSearchQuery } from '../lib/session';
 import { useProgress } from '../progress/state';
+import type { ProgressMap } from '../progress/types';
 import { KINDS, LANGS, LEVELS, TOPICS, type SnippetMeta } from '../types';
 
 export const SEARCH_INPUT_ID = 'library-search';
 /** Rows rendered at first and added per "Show more": the full library is 800 rows, too many for a slow phone at once. */
 export const PAGE_SIZE = 60;
+const SEARCH_DELAY_MS = 60;
 
 function Group<K extends keyof Filters>({ name, field, values, labels, filters }: { name: string; field: K; values: Filters[K]; labels: Record<string, string>; filters: Filters }) {
   const selected = filters[field] as string[];
@@ -36,6 +38,48 @@ function Group<K extends keyof Filters>({ name, field, values, labels, filters }
 
 const STATUS_TEXT = { new: 'New', read: 'Read', revealed: 'Revealed' } as const;
 
+/**
+ * The visible page of rows. Memoised so that a keystroke in the search box (which re-renders the
+ * screen at once, before the deferred list catches up) does not touch the rows at all.
+ * SPOILER RULE: see the note at the top of this file.
+ */
+const Rows = memo(function Rows({ shown, progress, showKind, practiceMode }: { shown: SnippetMeta[]; progress: ProgressMap; showKind: boolean; practiceMode: boolean }) {
+  return (
+    <ul className="rows">
+      {shown.map((m) => {
+        const p = progress[m.id];
+        const status = statusOf(p);
+        return (
+          <li key={m.id}>
+            <a className="row" href={hrefFor.exercise(m.id)}>
+              <span className={`row-status status-${status}`}>
+                <Icon name={status === 'revealed' ? 'check' : status === 'read' ? 'dot' : 'ring'} filled={status === 'read'} />
+                <span className="sr-only">{STATUS_TEXT[status]}</span>
+              </span>
+              <span className="row-main">
+                <span className="row-title">{m.title}</span>
+                {status === 'revealed' && <span className="row-headline">{m.headline}</span>}
+                <span className="row-meta">
+                  {LANG_LABEL[m.lang]} · {LEVEL_LABEL[m.level]} · {m.lines} lines
+                  <span aria-hidden="true"> · {STATUS_TEXT[status]}</span>
+                </span>
+              </span>
+              {(showKind || (practiceMode && status === 'revealed')) && <Pill tone={KIND_TONE[m.kind]}>{KIND_LABEL[m.kind]}</Pill>}
+              {p?.bookmarked && (
+                <span className="row-bookmark">
+                  <Icon name="bookmark" filled />
+                  <span className="sr-only">Bookmarked</span>
+                </span>
+              )}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
+
+
 export function Browse({ index }: { index: SnippetMeta[] }) {
   useDocumentTitle('Browse');
   const prefs = usePrefs();
@@ -52,8 +96,15 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
     if (takeSearchFocusRequest()) searchRef.current?.focus();
   }, []);
 
-  // Typing stays instant: the list catches up a frame later, and only one page of rows is in the DOM.
-  const deferredQuery = useDeferredValue(query);
+  // Typing stays instant: the input updates at once, the list follows a moment after the last
+  // keystroke, and only one page of rows is in the DOM. (A plain short debounce rather than
+  // useDeferredValue: under a throttled CPU the deferred render was starved for seconds.)
+  const [deferredQuery, setDeferredQuery] = useState(query);
+  useEffect(() => {
+    if (query === deferredQuery) return;
+    const timer = window.setTimeout(() => setDeferredQuery(query), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [query, deferredQuery]);
   const list = useMemo(() => filterSnippets(index, progress, f, prefs.practiceMode, deferredQuery), [index, progress, f, prefs.practiceMode, deferredQuery]);
   const [pages, setPages] = useState(1);
   useEffect(() => setPages(1), [deferredQuery, f, prefs.practiceMode]);
@@ -123,37 +174,7 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
             <p>No snippets match. Try fewer filters or a shorter search.</p>
           </div>
         ) : (
-          <ul className="rows">
-            {shown.map((m) => {
-              const p = progress[m.id];
-              const status = statusOf(p);
-              return (
-                <li key={m.id}>
-                  <a className="row" href={hrefFor.exercise(m.id)}>
-                    <span className={`row-status status-${status}`}>
-                      <Icon name={status === 'revealed' ? 'check' : status === 'read' ? 'dot' : 'ring'} filled={status === 'read'} />
-                      <span className="sr-only">{STATUS_TEXT[status]}</span>
-                    </span>
-                    <span className="row-main">
-                      <span className="row-title">{m.title}</span>
-                      {status === 'revealed' && <span className="row-headline">{m.headline}</span>}
-                      <span className="row-meta">
-                        {LANG_LABEL[m.lang]} · {LEVEL_LABEL[m.level]} · {m.lines} lines
-                        <span aria-hidden="true"> · {STATUS_TEXT[status]}</span>
-                      </span>
-                    </span>
-                    {(prefs.showKind || (prefs.practiceMode && status === 'revealed')) && <Pill tone={KIND_TONE[m.kind]}>{KIND_LABEL[m.kind]}</Pill>}
-                    {p?.bookmarked && (
-                      <span className="row-bookmark">
-                        <Icon name="bookmark" filled />
-                        <span className="sr-only">Bookmarked</span>
-                      </span>
-                    )}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+          <Rows shown={shown} progress={progress} showKind={prefs.showKind} practiceMode={prefs.practiceMode} />
         )}
         {remaining > 0 && (
           <p className="show-more">

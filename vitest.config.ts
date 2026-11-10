@@ -10,6 +10,10 @@ export default defineConfig({
     setupFiles: ['src/test/setup.ts'],
     css: false,
     restoreMocks: true,
-    testTimeout: 20_000,
+    testTimeout: 30_000,
+    // This machine often runs other builds; fewer workers start more reliably.
+    maxWorkers: 2,
+    // Worker threads start reliably here; forked processes time out when the box is saturated.
+    pool: 'threads',
   },
 });

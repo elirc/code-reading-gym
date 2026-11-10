@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const PORT = 4317;
+const REAL = /real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -20,7 +21,9 @@ export default defineConfig({
   },
   projects: [
     {
+      // Fixture data (e2e/fixtures/data), phone.
       name: 'phone',
+      testIgnore: REAL,
       use: {
         browserName: 'chromium',
         viewport: { width: 390, height: 844 },
@@ -30,7 +33,16 @@ export default defineConfig({
       },
     },
     {
+      // Fixture data, desktop.
       name: 'desktop',
+      testIgnore: REAL,
+      use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
+    },
+    {
+      // The REAL compiled library in public/data (copied into dist by the build), nothing mocked.
+      // Skips itself with a message when public/data is absent.
+      name: 'real',
+      testMatch: REAL,
       use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
     },
   ],

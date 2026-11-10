@@ -55,6 +55,12 @@ a {
 }
 code {
   font-family: var(--font-mono);
+  /* Code is read character by character: === must not turn into one glyph. */
+  font-variant-ligatures: none;
+}
+::placeholder {
+  color: var(--text-3);
+  opacity: 1;
 }
 
 .sr-only {
@@ -125,6 +131,11 @@ h2[tabindex='-1']:focus {
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+.btn-outline {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 .btn-quiet {
   border-color: transparent;
@@ -324,7 +335,7 @@ h2[tabindex='-1']:focus {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--border-strong);
+  background: var(--text-2);
 }
 .switch[aria-checked='true'] .switch-track {
   background: var(--accent);
@@ -535,7 +546,8 @@ h2[tabindex='-1']:focus {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 14px 20px;
+  /* Left padding + the 3px accent edge lines its text up with the card above (20px + 1px border). */
+  padding: 14px 20px 14px 18px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-lg);
@@ -579,7 +591,7 @@ h2[tabindex='-1']:focus {
   margin-top: 4px;
   border-radius: 3px;
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
   overflow: hidden;
 }
 .meter-fill {
@@ -829,14 +841,11 @@ textarea {
   padding: 0 6px;
 }
 .ex-title h1 {
-  display: -webkit-box;
-  overflow: hidden;
+  /* The full title always shows: it wraps, it is never cut off. */
   font-size: 1rem;
   font-weight: 600;
   line-height: 1.25;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .ex-actions {
   display: flex;
@@ -867,12 +876,121 @@ textarea {
 .ex-meta .pill::before {
   content: none;
 }
+.ex-sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+.ex-sub-row > .ex-meta {
+  flex: 1 1 auto;
+}
 .ex-context {
   max-width: 80ch;
   margin-top: 2px;
   color: var(--text);
   font-size: 0.9375rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ex-context code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 0.875em;
+}
+.ex-sub.is-collapsed .ex-context {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.ex-context-toggle {
+  flex: none;
+  min-height: var(--tap);
+  margin: -8px -6px -6px 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}
+.search-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-chip-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  margin: -6px -4px -6px 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.search-chip-clear .icon {
+  width: 16px;
+  height: 16px;
+}
+/* Skip links: off-screen until focused. */
+.skip-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  gap: 4px;
+}
+.skip-link {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 30;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.skip-links .skip-link {
+  position: static;
+  margin: 4px 0 0 4px;
+}
+.skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
 }
 .ex-state {
   flex: 1;
@@ -891,8 +1009,21 @@ textarea {
   min-width: 0;
   min-height: 0;
 }
-.ex-reading {
+.ex-reading > .ex-body,
+.ex-tabbed > .ex-body {
   flex-direction: column;
+}
+.ex-tabbed > .ex-body {
+  position: relative;
+}
+/* The original code view is never unmounted. While another tab shows it is parked: still laid out
+   (so its scroll position survives), but invisible and out of the accessibility tree. */
+.ex-code[hidden] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
 }
 .ex-reveal {
   flex: 1 1 0;
@@ -1041,19 +1172,32 @@ button.ln:focus-visible {
   padding: 0 20px 0 12px;
   white-space: pre;
 }
+/* .li holds the indentation of the line, .lt its text. When wrapping, the indentation is a fixed
+   box and only the text wraps, so the first token always sits beside the line number and
+   continuation rows hang under it. */
 .is-wrap .lc {
+  display: flex;
   min-width: 0;
-  padding-left: calc(12px + var(--ind, 0) * 1ch);
-  text-indent: calc(var(--ind, 0) * -1ch);
+  padding-right: 10px;
+}
+.is-wrap .li {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: pre;
+}
+.is-wrap .lt {
+  flex: 1 1 0;
+  min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 /* Token colors come from the build as CSS variables: --sl (light) and --sd (dark). */
-.lc span[style],
+.lt span[style],
 .crg-code span[style] {
   color: var(--sl);
 }
-[data-theme='dark'] .lc span[style],
+[data-theme='dark'] .lt span[style],
 [data-theme='dark'] .crg-code span[style] {
   color: var(--sd);
 }
@@ -1153,11 +1297,39 @@ button.ln:focus-visible {
   width: 100%;
   max-width: 100cqi;
   margin: 4px 0;
-  padding: 2px 12px;
   border-block: 1px dashed var(--border-strong);
-  color: var(--code-ln);
   font-family: var(--font-sans);
-  font-size: 0.75rem;
+}
+.code-gap-btn {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 2px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--code-fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.code-gap-btn:hover {
+  background: var(--code-tint);
+}
+.code-gap-btn:focus-visible {
+  outline-offset: -2px;
+}
+.code-gap-count {
+  color: var(--code-ln);
+  font-weight: 400;
+}
+.review-caption {
+  display: block;
+  color: var(--text-2);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .thread-slot {
   position: sticky;
@@ -1262,18 +1434,44 @@ button.ln:focus-visible {
   margin-left: 8px;
   color: var(--err-text);
 }
-.code-diff .ln {
-  width: 2.5rem;
-  min-width: 2.5rem;
+.code-diff .ln.diff-ln {
+  display: flex;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+}
+.diff-no {
+  display: block;
+  width: 3ch;
+  text-align: right;
+}
+.diff-sign {
+  display: block;
+  width: 1.5ch;
   font-weight: 700;
   text-align: center;
 }
+/* Added and removed rows get their own faint tint. Their luminance stays between the code
+   background and the standard tint, so token contrast is unchanged (enforced by contrast.test.ts). */
+.cl.diff-add,
+.cl.diff-add > .ln {
+  background: var(--diff-add-bg);
+}
+.cl.diff-del,
+.cl.diff-del > .ln {
+  background: var(--diff-del-bg);
+}
 .diff-add > .ln {
   box-shadow: inset 3px 0 0 var(--mark-green);
+}
+.diff-add .diff-sign {
   color: var(--diff-add);
 }
 .diff-del > .ln {
   box-shadow: inset 3px 0 0 var(--mark-red);
+}
+.diff-del .diff-sign {
   color: var(--diff-del);
 }
 .improved {
@@ -1403,8 +1601,8 @@ button.ln:focus-visible {
   cursor: default;
 }
 .qline-picked {
-  font-family: var(--font-mono);
   font-size: 0.875rem;
+  font-weight: 500;
 }
 .qline,
 .qshort {
@@ -1578,9 +1776,32 @@ button.ln:focus-visible {
   line-height: 1.3;
   letter-spacing: -0.01em;
 }
+/* About 70 characters of running text per line (measured with real prose, not the "0" glyph). */
 .writeup-section > h3,
-.prose > :not(pre) {
-  max-width: 70ch;
+.prose > :not(pre):not(table) {
+  max-width: 34rem;
+}
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.prose th,
+.prose td {
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.prose a {
+  overflow-wrap: anywhere;
 }
 .prose > * + * {
   margin-top: 0.85em;
@@ -1661,6 +1882,9 @@ button.ln:focus-visible {
   .next-card {
     padding: 32px;
   }
+  .continue-card {
+    padding: 16px 32px 16px 30px;
+  }
   .next-card .btn-xl {
     width: auto;
     min-width: 17rem;
@@ -1678,6 +1902,10 @@ button.ln:focus-visible {
     flex: 0 0 5.5rem;
   }
 
+}
+
+/* Two panes and the questions side panel need real width; below 1024px the tabbed layout is used. */
+@media (min-width: 1024px) {
   .ex-head {
     gap: 6px;
     padding: 8px 16px;
@@ -1694,24 +1922,24 @@ button.ln:focus-visible {
   .ex-sub {
     padding: 8px 28px 10px;
   }
-  .ex-reading {
+  .ex-reading > .ex-body {
     flex-direction: row;
   }
   /* Before reveal: the code sits centered at a comfortable measure (about 100 characters). */
-  .ex-reading > .ex-code {
+  .ex-reading > .ex-body > .ex-code {
     max-width: 66rem;
     margin: 0 auto;
     padding: 16px 20px 20px;
   }
-  .ex-reading > .ex-code > .code {
+  .ex-reading > .ex-body > .ex-code > .code {
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     overflow: hidden;
   }
-  .ex-split > .ex-code {
+  .ex-split > .ex-body > .ex-code {
     flex: 1 1 0;
   }
-  .ex-split > .ex-reveal {
+  .ex-split > .ex-body > .ex-reveal {
     flex: 0 0 var(--pane, 50%);
   }
   .splitter {
@@ -1760,5 +1988,117 @@ button.ln:focus-visible {
   }
   .switch-thumb {
     transition: left 0.12s ease;
+  }
+}
+
+/* ---------- additions ---------- */
+
+.home > h1 {
+  margin-bottom: 0;
+}
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.sync-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.sync-line .field-hint {
+  flex: 1 1 100%;
+}
+.sync-status {
+  font-weight: 600;
+}
+.sync-synced {
+  color: var(--ok-text);
+}
+.sync-unavailable {
+  color: var(--err-text);
+}
+
+@media (pointer: coarse) {
+  /* A finger needs more than an 11px strip to grab. */
+  .splitter {
+    flex-basis: 24px !important;
+  }
+  .splitter::after {
+    left: 10px !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* Before reveal the title and context line up with the centered code card below them. */
+  .ex-reading > .ex-head,
+  .ex-reading > .ex-sub {
+    padding-inline: max(20px, calc((100% - 66rem) / 2 + 20px));
+  }
+}
+
+/*
+ * Short viewports: landscape phones, split-screen, an on-screen keyboard that resizes the layout,
+ * and 200-400% zoom. The fixed app shell would leave the code a sliver, so the screen becomes an
+ * ordinary scrolling page: header, context and toolbar scroll away, nothing is unreachable.
+ */
+@media (max-height: 520px) {
+  .ex {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .ex-body {
+    flex: none;
+    min-height: 0;
+  }
+  .ex-code,
+  .ex-reveal {
+    flex: none;
+    overflow: visible;
+  }
+  .ex-code {
+    width: 100%;
+  }
+  .code-frame {
+    flex: none;
+  }
+  .code-fill {
+    position: static;
+  }
+  .scroll-ind {
+    display: none;
+  }
+  .qpanel-sheet {
+    max-height: none;
+  }
+  .ex-tabbed > .ex-body > .ex-code[hidden] {
+    height: 0;
+    overflow: hidden;
+  }
+}
+@media (max-height: 520px) and (min-width: 1024px) {
+  .ex-reading > .ex-body,
+  .ex-split > .ex-body {
+    align-items: flex-start;
+  }
+  .ex-split > .ex-body > .ex-code,
+  .ex-reading > .ex-body > .ex-code {
+    flex: 1 1 0;
+    width: auto;
+  }
+  .ex-split > .ex-body > .ex-reveal {
+    flex: 0 0 var(--pane, 50%);
+  }
+}
+
+/* A short phone with the question sheet open: the code toolbar steps aside so the code keeps room. */
+@media (max-height: 700px) and (max-width: 1023px) {
+  .ex-reading > .has-questions .code-bar {
+    display: none;
   }
 }

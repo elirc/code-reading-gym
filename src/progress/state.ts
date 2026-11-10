@@ -46,9 +46,20 @@ function absorb(incoming: ProgressMap): string[] {
   return changed;
 }
 
+const REMOTE_REFRESH_MS = 60_000;
+let lastRemoteSync = 0;
+/**
+ * Nothing is written to the synced store until it has been read once. A write before that would
+ * replace a document this tab has not seen yet (one document per snippet, last write wins on the
+ * server), which is exactly how another device's reveal could be lost. After the first merge the
+ * write-back below sends everything the store is missing, including changes made while it loaded.
+ */
+let remoteRead = false;
+
 async function syncRemote(s: ProgressStores): Promise<void> {
   const remote = s.remote;
   if (!remote) return;
+  lastRemoteSync = Date.now();
   let remoteMap: ProgressMap;
   try {
     remoteMap = await remote.load();
@@ -57,6 +68,7 @@ async function syncRemote(s: ProgressStores): Promise<void> {
     return;
   }
   if (stores !== s) return;
+  remoteRead = true;
   // Merge against what is in memory *now*: anything done while the remote was loading is kept.
   const changedLocally = absorb(remoteMap);
   if (changedLocally.length > 0) {
@@ -88,6 +100,7 @@ export async function initProgress(s: ProgressStores = createProgressStores()): 
   unsubscribers.forEach((u) => u());
   unsubscribers = [];
   stores = s;
+  remoteRead = false;
   setInfo({ sync: s.remote ? 'connecting' : 'local', persistent: s.local.persistent ?? true });
   let fromLocal: ProgressMap = emptyMap();
   try {
@@ -107,6 +120,20 @@ export async function initProgress(s: ProgressStores = createProgressStores()): 
   }
   // The synced store is never waited for: it is merged in when (and if) it answers.
   void syncRemote(s);
+  // A tab that stays open for hours would otherwise never see what other devices wrote. Coming back
+  // to the tab re-reads the synced store (at most once a minute) and merges it.
+  if (s.remote) {
+    const onVisible = () => {
+      if (stores !== s || document.visibilityState !== 'visible' || Date.now() - lastRemoteSync < REMOTE_REFRESH_MS) return;
+      void syncRemote(s);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    unsubscribers.push(() => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    });
+  }
 }
 
 function persist(id: string, p: SnippetProgress): void {
@@ -116,7 +143,7 @@ function persist(id: string, p: SnippetProgress): void {
     .save(id, p)
     .catch(() => undefined)
     .then(() => stores === s && setInfo({ persistent: s.local.persistent ?? true }));
-  void s.remote?.save(id, p).catch(() => undefined);
+  if (remoteRead) void s.remote?.save(id, p).catch(() => undefined);
 }
 
 // Strictly increasing within a page load, so two changes made in the same millisecond still order.
@@ -215,7 +242,7 @@ export function importProgress(incoming: ProgressMap): number {
     void saveLocalMany(s, records);
     for (const id of changed) {
       const p = map[id];
-      if (p) void s.remote?.save(id, p).catch(() => undefined);
+      if (p && remoteRead) void s.remote?.save(id, p).catch(() => undefined);
     }
   }
   return changed.length;
@@ -257,6 +284,8 @@ export function resetProgressForTest(): void {
   unsubscribers.forEach((u) => u());
   unsubscribers = [];
   stores = null;
+  remoteRead = false;
+  lastRemoteSync = 0;
   map = emptyMap();
   loaded = false;
   persistent = true;

@@ -23,7 +23,7 @@
   domain: chat
   length: short
   questions: true
-  brief: Mute check written as isMuted && until === null || until > now lacks parentheses, so an unmuted user with a leftover future timestamp counts as muted
+  brief: Mute check groups the expiry test outside the muted flag, (muted && until === null) || until > now, so an unmuted user with a leftover future timestamp counts as muted
 
 - id: react-mid-006
   lang: react

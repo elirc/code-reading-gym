@@ -24,7 +24,8 @@ Every per-cell recipe in the spec scales by the cell's factor (`LEVEL_SCALE = { 
 - Smell spread: no smell primary more than 11 times per language. Bug classes: no class more than 8 times per language.
 - Duplicate rule is unchanged and matters more: no two slots in a language share (domain, primary issue, level),
   and a repeated smell or bug class must appear in a clearly different scenario and mechanism each time.
-- IDs: `NNN` runs 001–075 for junior and mid, 001–050 for senior. Slots 001–025 from the first plan keep their content.
+- IDs: `NNN` runs 001–075 for junior and mid, 001–050 for senior. Only the four gold slots in `plan/gold.yaml` are frozen
+  (the first plan's 001–025 were open to change in council review 1).
 - React: one legacy class-component refactor per 25 slots in a cell. Python typed share, Node ts/js split and
   senior open-ended share keep their proportions.
 - Smell-kind total: at least 35% of the library (280 or more).
@@ -35,3 +36,41 @@ Waves scale accordingly: the pilot is still 3 slots per cell; the main wave cove
 
 The spec's worked example write-up ran about 300 words, below the spec's own 400-word floor for mid.
 The copy in `content/python/mid/py-mid-017.md` adds two paragraphs to meet it.
+
+## A3. The Python gold differs from the spec's worked example (council review 1)
+
+The `## Code` block of `py-mid-017` is byte-identical to the spec. Three things changed after adversarial review:
+
+- **Improved version.** The spec's version used `Decimal`, `sum()` and returned a float for free shipping. Each of those
+  changes an observable result (half-cent rounding, last-bit float totals on Python 3.12+, `0` versus `0.0`), which breaks
+  the spec's own rule that a refactor preserves behavior unless stated. The shipped version keeps float arithmetic in the
+  same order and the same return types; the `Decimal` move is described as a follow-up commit.
+- **Questions and review comments** were re-pointed so every line reference is exact and no option hints at the answer.
+- **Harness.** Expected values are recorded from the original over a grid of cases, not recomputed by the test.
+
+## A4. Catalog additions (council review 1)
+
+- Refactoring names added: Remove Dead Code, Replace Callback with Promise, Replace Pipe with Pipeline,
+  Replace Index Key with Stable Key, Narrow Exception, Parse at Boundary, Inject Dependency.
+- Bug class added: `missing-output-escaping` (non-React HTML escaping; the spec's XSS class is React-specific).
+  Added by the planner without prior approval; flagged at Checkpoint 0.
+
+## A5. Content rules added by council review 1
+
+These are stricter than the spec and are enforced by `npm run validate` / `npm run verify`.
+
+- Code blocks are formatter-stable: prettier 3 (`--single-quote --print-width 100`) for TypeScript, TSX and JavaScript;
+  `ruff format --line-length 100` for Python. Formatting can then never be the tell.
+- A `line` question's accepted range spans at most 5 lines.
+- Slot briefs are at most 40 words and never leak into the snippet's title or context.
+- Length must not predict kind: every cell has long bugs, a medium-or-long trap and short non-trap clean snippets.
+- A characterization test takes its expected values from the original code. A bug harness must also fail the plausible
+  wrong fixes and must fail when the code under test is replaced by a stub (the sabotage run).
+- Cross-language near-duplicate slots fail the plan check.
+
+## A6. Progress merge semantics (council review 1)
+
+The spec says "last write wins per snippet". Whole-record last-write-wins lost data when a second tab or device merely
+opened a snippet. Records now merge field by field and monotonically: a reveal, an answer, a rating, a note or a bookmark
+is never undone by an older or emptier record; the newer timestamp wins only between two real values of the same field.
+Answer correctness is not stored or exported before reveal.

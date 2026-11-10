@@ -17,6 +17,7 @@ Object.defineProperty(window, 'matchMedia', {
       media: query,
       get matches() {
         if (query.includes('min-width')) return viewport.desktop;
+        if (query.includes('max-width')) return !viewport.desktop; // phone widths
         if (query.includes('prefers-color-scheme: dark')) return viewport.dark;
         return false;
       },

@@ -249,7 +249,7 @@ const defs = [
     lang: 'node', level: 'mid', kind: 'bug', topic: 'errors', language: 'javascript',
     tags: ['missing-await', 'unhandled-rejection', 'partial-write'], smells: [], refactorings: [], bugClass: 'missing-await',
     domain: 'user-settings', estMinutes: 6,
-    context: 'Fastify route in a community forum backend. Files are stored on a shared volume and served by nginx.',
+    context: 'Fastify route in a community forum backend, registered as `POST /me/avatar`. Files are stored on a shared volume and served by nginx.',
     improved: (code) => code.replace('    writeFile(target, resized);', '    await writeFile(target, resized);'),
     questions: [
       { type: 'mcq', prompt: 'The disk is full when a user uploads a valid PNG. What does the client receive?',
@@ -348,6 +348,7 @@ for (const d of defs) {
   const snippet = {
     ...meta,
     context: d.context,
+    ...(d.context.includes('`') ? { contextHtml: inline(d.context) } : {}),
     code: { source, language: d.language, html: highlight(source, d.language) },
     questions,
     review,

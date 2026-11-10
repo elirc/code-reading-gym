@@ -75,7 +75,7 @@ export function Settings({ knownIds }: { knownIds: ReadonlySet<string> | null })
     setPasteText('');
     setPasteNotice({
       tone: 'ok',
-      text: `Read ${result.count} ${result.count === 1 ? 'record' : 'records'}; ${changed} ${changed === 1 ? 'was' : 'were'} newer than this device and ${changed === 1 ? 'has' : 'have'} been merged.${
+      text: `Read ${result.count} ${result.count === 1 ? 'record' : 'records'}; ${changed} had something new and ${changed === 1 ? 'was' : 'were'} merged.${
         result.skipped > 0 ? ` ${result.skipped} invalid or unknown ${result.skipped === 1 ? 'entry was' : 'entries were'} ignored.` : ''
       }`,
     });
