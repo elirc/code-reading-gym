@@ -52,6 +52,20 @@ context: One or two sentences on where this code lives.   # shown BEFORE reveal:
 est_minutes: 6
 ```
 
+Optional fields (amendment A10; the validator checks each):
+
+```yaml
+notice_first: L22-29                 # where the expert starts reading; marked "Start here" after reveal (at most 8 lines)
+false_alarm: The tempting wrong ...  # clean only: the blocking comment a reviewer is tempted to leave, and why it is wrong (12+ words)
+clean_style: trap                    # clean only: trap | showcase | nits (as the slot says)
+resembles: [async-ordering]          # clean only: the smell or bug class it looks like; feeds spaced re-tests
+variant_of: py-mid-017               # a deliberate sibling of another snippet (as the slot says)
+path: async                          # skill path overlay (as the slot says)
+format: diff                         # file (default) | diff | multi-file (as the slot says)
+pr_description: Adds retry ...       # diff only: the intent of the change, as its author wrote it
+questions_in_order: true             # a later question opens only once the one before it is answered
+```
+
 YAML treats ` #` as the start of a comment. Quote any value that contains one
 (`headline: "Rule #1 is written twice"`), or the value is cut short and validation fails.
 
@@ -59,24 +73,46 @@ Body sections, in this order:
 
 1. `## Code`: exactly one fenced block, starting at column 0. Fence language: `python`, `typescript`,
    `tsx`, or `javascript` (`javascript` only for Node ESM snippets). React snippets use `tsx`.
+   - `format: multi-file`: one fence per file, each with `file=<relative path>` after the language
+     (```` ```typescript file=src/orders.ts ````). Line numbers run on across the files in order, so
+     `L` references and line answers address the joined listing. Extraction writes each file to
+     `original/<path>` in the harness folder, and `original.<ext>` is a generated re-export stub for the
+     first (entry) file (`export * from './original/<entry>'`; Python `from original.<mod> import *`).
+     So the entry file must use named exports (a default export is not re-exported), and Python files
+     of a multi-file snippet import each other relatively (`from .pricing import x`), since they run
+     as a package under `original/` or `improved/`.
+   - `format: diff`: two fences, the version before the change marked `base`
+     (```` ```typescript base ````) and then the version under review. Line numbers refer to the new
+     version. Extraction also writes `base.<ext>`.
 2. `## Questions` (optional, per the slot): **1 to 3** questions, `### Q<n> <type>` headers numbered
    from 1, type `mcq | multi | line | short`.
    - `mcq`: 3 to 5 options as `- [ ]` / `- [x]`, exactly one `[x]`.
+   - Under each option, an indented `why:` line says why a reader picks it (all options or none).
+     It is shown after reveal as "Why each option is tempting"; write one for every new question.
+   - Options share one shape: all values, or all outcomes with no reason clause. The key must not be
+     the only short option, the only long one, or the only one without a "because" (warned).
    - `multi`: at least one `[x]` and at least one `[ ]`.
    - Options that differ only in Markdown or trailing punctuation (`Nothing` / `**Nothing**.`) count as the same option.
-   - `line`: `answer: 28` or `answer: 28-31`. The accepted range spans **at most 5 lines** and must
-     start and end on non-blank lines of the code.
-   - `short`: `answer: <model answer>` (at least 3 words).
+   - `line`: `answer: 28` or `answer: 28-31`, or up to 3 places separated by commas (`answer: 23, 28`).
+     Together they accept **at most 5 lines**, each starting and ending on non-blank lines. The learner
+     must touch every place and pick nothing outside them.
+   - `short`: `answer: <model answer>` (at least 3 words), then 2 to 4 `point: <key point>` lines: the
+     ideas a complete answer covers. After reveal the learner ticks the points they had.
+   - No prompt or option names a line that answers another question (error).
    - Every question ends with a `> explanation` blockquote of at least 8 words.
    - A bug snippet with questions includes one `line` question that locates the bug.
+   - Clean traps no longer need an "Is there a bug here?" question: every exercise now asks the
+     learner for a call (bug, smell or looks fine) before reveal, so spend the question on tracing.
 3. `## Review`: 3 to 8 lines of `- L<start>[-<end>] | <severity> | <comment>`.
    Severity: `bug | security | perf | smell | design | nit | question | praise`.
    - Each comment is at least 12 words: what, why, what instead.
    - A range starts and ends on non-blank lines of the code.
    - clean: at least one `praise`, and no `bug` or `security` comment.
+   - At most 2 comments end on the same line: a stack of cards under one block is a wall on a phone.
    - bug: at least one `bug`, `security` or `perf` comment on the defect.
-4. `## Write-up`: `###` subsections in this fixed order:
-   `Verdict`, `What to notice`, `Why it matters`, then one of
+4. `## Write-up`: `###` subsections in this fixed order (there is no `Verdict`; the headline and the
+   verdict card say it):
+   `What to notice`, `Why it matters`, then one of
    `Improved version` (smell) / `Fixed version` (bug) / `What makes this good` (clean),
    then `Takeaways`, `Go deeper`.
    - For smell and bug, the **first code block** of that fourth subsection is the complete improved/fixed
@@ -85,7 +121,15 @@ Body sections, in this order:
      Further code blocks after the first are allowed and are rendered in place.
    - The improved/fixed file must differ from the original in more than comments and whitespace.
    - `Takeaways` is a list of 2 to 5 bullets. `Go deeper` lists 1 to 3 named references (no invented URLs).
-   - Word count: junior 250 to 450, mid 400 to 700, senior 600 to 1,000. It counts the prose of every
+   - The first bullet is the key idea: one sentence, at most 30 words, that makes sense without the code.
+     The app shows it on its own after reveal (as "One thing to remember", in the workout recap and in
+     the glossary). The build publishes it as `keyIdea`; over 30 words is a warning (`writeup/key-idea`).
+     Do not open it with a pronoun that needs the code ("This", "It") (A11).
+   - Word count, ceilings only (A10): junior at most 450, mid 700, senior 1,000. Aim for the middle
+     and say each point once: the review holds the finding and the fix, the write-up the cost and the
+     principle, the takeaways the generalisation. Caveats that exist to satisfy a reviewer (edge cases of
+     behaviour preservation, encoding trivia) go in the harness `NOTES.md`, not in learner prose.
+     The count covers the prose of every
      subsection, **including Takeaways and Go deeper**, and nothing else: fenced or indented code and
      tables do not count, an inline code span counts for at most 3 words, and a sentence repeated
      verbatim counts once.
@@ -114,6 +158,15 @@ long 121 to 300.
 - No `declare global`, `declare module`, `declare namespace` or `/// <reference`.
 - Relative imports stay inside the harness directory: `./db`, never `../shared`.
 
+### Teaching quality (A10)
+
+- A doc comment must not state the invariant the bug breaks ("meaningless while `muted` is false"):
+  learners learn to hunt for such comments instead of reading the code.
+- The code is a realistic module, not a puzzle: a strong reviewer should need more than ten seconds.
+- A clean snippet that is not a trap is ordinary good code with nothing suspicious in it. Traps look
+  wrong and are fine; showcases are just good; `nits` snippets are worth approving with one or two
+  small comments, the most common real review outcome.
+
 ### Tells
 
 The code view, the title and the context are shown before reveal. They must not give the kind or the
@@ -137,8 +190,8 @@ The build extracts two files into the harness directory before running anything:
 
 | Generated file | From |
 | --- | --- |
-| `original.<ext>` | the `## Code` block |
-| `improved.<ext>` | the first code block under `Improved version` / `Fixed version` (absent for clean) |
+| `original.<ext>` | the `## Code` block (multi-file: a re-export stub for the entry file; the files are under `original/`) |
+| `improved.<ext>` | the first code block under `Improved version` / `Fixed version` (absent for clean; multi-file: a stub, files under `improved/`) |
 
 `<ext>` is `py`, `ts`, `tsx`, or `mjs` (for `javascript` fences). These files are generated and git-ignored:
 never write them by hand, and never copy snippet code into a test. The test must exercise the extracted files,
