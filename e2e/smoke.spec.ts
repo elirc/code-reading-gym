@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { blockFonts, codeTheme, hexToRgb, storageText, expectNoHorizontalScroll, indexFile, isPhone, loadSnippet, mockData, openExercise, pageText, trackExternalRequests } from './helpers';
+import { blockFonts, codeTheme, hexToRgb, storageText, expectNoHorizontalScroll, indexFile, isPhone, loadSnippet, mockData, openExercise, pageText, trackExternalRequests, revealNow } from './helpers';
 
 const GOLD = 'py-mid-017';
 const gold = loadSnippet(GOLD);
@@ -27,7 +27,7 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   await page.goto('./');
   const next = page.getByRole('button', { name: 'Next exercise' });
   await expect(next).toBeVisible();
-  await expect(page.getByText(`${metas.length} unread snippets match your filters.`)).toBeVisible();
+  await expect(page.getByText(`${metas.length} new snippets match your filters.`)).toBeVisible();
   await expectNoHorizontalScroll(page, 'home');
 
   await next.click();
@@ -82,8 +82,6 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   }
 
   await panel.getByText('Nothing', { exact: true }).click();
-  await panel.getByRole('button', { name: 'Lock in answer' }).click();
-  await expect(panel.getByText(/Answer locked in/)).toBeVisible();
   // Locked, but no verdict on the answer and no explanation yet.
   await expect(page.getByText(/^(Correct|Missed)$/)).toHaveCount(0);
   expect(await pageText(page)).not.toContain('zeroes the cost');
@@ -95,11 +93,15 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   else await line28.click();
   await expect(panel.getByText('Selected: line 28')).toBeVisible();
   await expect(line28).toHaveAttribute('aria-pressed', 'true');
-  await panel.getByRole('button', { name: 'Lock in answer' }).click();
-  await expect(panel.getByText('2 of 3 locked in')).toBeVisible();
+  await expect(panel.getByText('2 of 3 answered')).toBeVisible();
 
-  // ---- Reveal ----
+  // ---- Reveal: without a call it asks for one first ----
   await reveal.click();
+  const yours = page.getByRole('dialog', { name: 'Your review' });
+  await expect(yours.getByText(/Make your call first/)).toBeVisible();
+  await yours.getByRole('radio', { name: /^Smell/ }).check();
+  await yours.getByRole('button', { name: 'Sure', exact: true }).click();
+  await yours.getByRole('button', { name: 'Reveal review' }).click();
   const verdict = page.getByRole('region', { name: 'Verdict' });
   await expect(verdict.getByRole('heading', { name: gold.headline })).toBeVisible();
   await expect(verdict.getByText('Smell', { exact: true })).toBeVisible();
@@ -202,8 +204,10 @@ test('home → next → answer → reveal → review / write-up → diff → rel
   // ---- Home again: progress and Continue ----
   await openExercise(page, 'node-mid-005'); // opened, not revealed
   await page.goto('./#/');
+  // The per-language meters sit in the folded "Library coverage" section (round 2).
+  await page.locator('summary', { hasText: 'Library coverage' }).click();
   await expect(page.getByRole('progressbar', { name: 'Python reviewed' })).toHaveAttribute('aria-valuenow', '1');
-  await expect(page.getByRole('link', { name: /Continue/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Continue' }).getByRole('link').first()).toBeVisible();
   await expectNoHorizontalScroll(page, 'home with progress');
 
   // ---- Settings ----
@@ -321,7 +325,7 @@ test('long snippet: jump to line, sticky gutter, no sideways page scroll in any 
   }
 
   // Reveal the long one and check both tabs.
-  await page.getByRole('button', { name: 'Reveal review' }).click();
+  await revealNow(page);
   await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
   await expectNoHorizontalScroll(page, 'long snippet review');
   await page.getByRole('tab', { name: 'Write-up' }).click();
@@ -355,7 +359,7 @@ test('touch targets are at least 44 px on the phone', async ({ page }, info) => 
   expect(await tooSmall(), 'exercise').toEqual([]);
   const option = page.locator('.qoption').first();
   expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await page.getByRole('button', { name: 'Reveal review' }).click();
+  await revealNow(page);
   await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
   expect(await tooSmall(), 'review').toEqual([]);
 });
@@ -373,6 +377,14 @@ test('desktop: keyboard shortcuts and a resizable, remembered split', async ({ p
   await expect(page.getByRole('dialog', { name: 'Questions' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Questions' })).toHaveCount(0);
+  // A10: without a call, r opens "Your review" (nothing revealed yet); with a call, r reveals.
+  await page.keyboard.press('r');
+  const yours = page.getByRole('dialog', { name: 'Your review' });
+  await expect(yours).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Verdict' })).toHaveCount(0);
+  await yours.getByRole('radio', { name: /^Smell/ }).check();
+  await page.keyboard.press('Escape');
+  await expect(yours).toHaveCount(0);
   await page.keyboard.press('r');
   await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
 
@@ -402,7 +414,14 @@ test('desktop: keyboard shortcuts and a resizable, remembered split', async ({ p
   await page.reload();
   await expect(page.getByRole('separator', { name: 'Resize the review pane' })).toHaveAttribute('aria-valuenow', String(pane));
 
-  // j / k move through the list; "/" jumps to search.
+  // A10: j / k move through the list only when the exercise was opened from one; "/" jumps to search.
+  await page.locator('h1').click();
+  await page.keyboard.press('j');
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/s\/py-mid-017$/); // opened by URL: no list, j does nothing
+  await page.goto('./#/browse');
+  await page.getByRole('link', { name: /Shipping cost calculator/ }).click();
+  await expect(page).toHaveURL(/#\/s\/py-mid-017$/);
   await page.locator('h1').click();
   await page.keyboard.press('j');
   await expect(page).toHaveURL(/#\/s\/ts-junior-003$/);
@@ -437,5 +456,6 @@ test('works inside a sandboxed iframe where localStorage throws', async ({ page 
     }
   })).toBe('throws');
   await frame.getByRole('button', { name: 'Reveal review' }).click();
+  await frame.getByRole('dialog', { name: 'Your review' }).getByRole('button', { name: 'Skip and reveal' }).click();
   await expect(frame.getByRole('region', { name: 'Verdict' })).toBeVisible();
 });

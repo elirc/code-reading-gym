@@ -542,6 +542,17 @@ h2[tabindex='-1']:focus {
   font-size: 0.8125rem;
   font-weight: 600;
 }
+.continue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.continue .section-label {
+  margin-bottom: 8px;
+}
 .continue-card {
   display: flex;
   flex-direction: column;
@@ -733,6 +744,16 @@ textarea::placeholder {
   color: var(--text-2);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
+}
+.row-note {
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 2px solid var(--accent);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .row-meta {
   color: var(--text-2);
@@ -1759,6 +1780,32 @@ button.ln:focus-visible {
   font-size: 0.8125rem;
 }
 
+/* After the review: where to go next */
+.what-next {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.what-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.what-next-hint {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.what-next .continue-list .continue-card {
+  padding: 10px 14px 10px 12px;
+}
+.what-next .continue-title {
+  font-size: 1rem;
+}
+
 /* write-up: article typography */
 .writeup {
   font-size: 1.0625rem;
@@ -2134,4 +2181,663 @@ button.ln:focus-visible {
 .line-bar-picked {
   color: var(--accent-text);
   font-weight: 600;
+}
+
+/* ---------- keyboard shortcut overlay ---------- */
+
+.shortcut-backdrop {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 0.45);
+}
+.shortcut-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(30rem, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+}
+.shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.shortcut-head h2 {
+  font-size: 1.1875rem;
+}
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+.shortcut-row dd {
+  margin: 0;
+}
+kbd {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+/* ---------- your review (before reveal) ---------- */
+
+.yr .qbody {
+  gap: 16px;
+}
+.yr fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.yr legend {
+  margin-bottom: 8px;
+}
+.yr-need {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+}
+.yr-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.yr-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  min-height: var(--tap);
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.yr-choice.is-on {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+.yr-choice input {
+  grid-row: span 2;
+  margin-top: 3px;
+}
+.yr-choice-label {
+  font-weight: 600;
+}
+.yr-choice-hint {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.yr-optional {
+  font-weight: 400;
+  text-transform: none;
+}
+.yr-flag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.yr-flag {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+.yr-flag-where {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.yr-flag-text {
+  overflow-wrap: anywhere;
+}
+.yr-flag-actions {
+  display: flex;
+  gap: 4px;
+}
+.yr-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.yr-draft textarea,
+.select {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.yr-actions {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* Four nav links: on a phone the brand keeps only its mark. */
+@media (max-width: 479px) {
+  .brand-name {
+    display: none;
+  }
+  /* The mark alone is still a full-size tap target. */
+  .brand {
+    min-width: var(--tap);
+    justify-content: center;
+  }
+  .nav-link {
+    padding: 0 7px;
+  }
+}
+
+/* ---------- glossary ---------- */
+
+.glossary {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.glossary .search input {
+  width: 100%;
+}
+.glossary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 0;
+}
+.glossary-entry {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  scroll-margin-top: 12px;
+}
+.glossary-entry.is-focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.glossary-entry dt {
+  font-weight: 600;
+}
+.glossary-entry dd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+.glossary-look,
+.glossary-related,
+.glossary-examples {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.glossary-look-k {
+  color: var(--text);
+  font-weight: 600;
+}
+.glossary-link {
+  color: var(--accent-text);
+}
+
+/* ---------- compare (first thing after reveal) ---------- */
+
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.compare-call {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+}
+.compare-call > div {
+  display: flex;
+  flex-direction: column;
+}
+.compare-k {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.compare-v {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.compare-conf {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.compare-result {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-weight: 500;
+}
+.compare-result.is-right {
+  background: var(--pill-green-bg);
+  color: var(--pill-green-fg);
+}
+.compare-result.is-wrong {
+  background: var(--pill-amber-bg);
+  color: var(--pill-amber-fg);
+}
+.compare-alarm {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+}
+.compare-findings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.compare-finding {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.compare-finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.compare-where {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.compare-main {
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.compare-hint {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.compare .segmented {
+  align-self: flex-start;
+}
+
+/* ---------- question results extras ---------- */
+
+.option-review summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.option-review ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.option-review li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.option-review li.is-right {
+  border-left-color: var(--pill-green-fg);
+}
+.option-review li.is-wrong {
+  border-left-color: var(--pill-red-fg);
+}
+.option-review-opt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.option-review-why {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.point-check {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* The whole row is the tap target; the padding centres a one-line point in it. */
+.point {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-height: var(--tap);
+  padding-block: 10px;
+  cursor: pointer;
+}
+.point input {
+  margin-top: 4px;
+}
+.point-sum {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+/* ---------- annotated copy extras ---------- */
+
+/* Groups a code line with the rows that may precede it, without becoming a layout box. */
+.cl-wrap {
+  display: contents;
+}
+.code-file {
+  position: sticky;
+  left: 0;
+  padding: 6px 12px;
+  border-block: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.code-start {
+  position: sticky;
+  left: 0;
+  padding: 4px 12px;
+  color: var(--accent-text);
+  font-family: var(--font-sans, inherit);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.cl.is-start {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.thread-mine {
+  border-left-color: var(--accent);
+  border-style: dashed;
+}
+.thread-range-static {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}
+
+/* ---------- formats: pull requests and multi-file ---------- */
+
+.ex-context > p {
+  margin: 0;
+}
+.pr-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.pr-kicker {
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.pr-diff summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-size: 0.875rem;
+}
+.pr-diff .code-scroll {
+  max-height: 40vh;
+  margin-top: 8px;
+}
+.code-file-lines {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+/* ---------- proof ---------- */
+
+.proof-checks {
+  margin: 8px 0;
+  padding-left: 1.2em;
+}
+.proof-test summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.proof-test .code-scroll {
+  margin-top: 8px;
+}
+
+/* ---------- exercise extras ---------- */
+
+.ex-timer,
+.ex-workout {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.ex-workout {
+  color: var(--accent-text);
+}
+.more-like {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---------- home: placement, workout, re-test, skills ---------- */
+
+.placement,
+.workout-card,
+.retest,
+.skills {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.placement {
+  border-color: var(--accent);
+}
+.placement h2 {
+  font-size: 1.125rem;
+}
+.retest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.retest-meta {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.skills-table td:last-child {
+  font-variant-numeric: tabular-nums;
+}
+.calibration {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.calibration-k {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- workout summary and shared sets ---------- */
+
+.workout,
+.set {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.workout-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workout-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.workout-title {
+  font-weight: 600;
+}
+.workout-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.workout-headline {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.workout-hit {
+  color: var(--pill-green-fg);
+  font-weight: 600;
+}
+.workout-miss {
+  color: var(--pill-red-fg);
+  font-weight: 600;
+}
+
+.btn-danger {
+  border-color: var(--pill-red-fg);
+  background: var(--pill-red-bg);
+  color: var(--pill-red-fg);
+  font-weight: 600;
+}
+
+.second-opinion {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.second-opinion-text {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+}
+
+/* ---------- browser review fixes (A10 UI, first look in a browser) ---------- */
+
+/* A long PR description or an opened diff must not squeeze the code to a sliver: the panel scrolls in place. */
+.pr-panel {
+  max-height: 38vh;
+  max-height: 38dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pr-panel .pr-diff .code-scroll {
+  max-height: none;
+}
+/* Folded (phone, after reveal or with a sheet open): one line of context and no PR panel. */
+.ex-sub.is-collapsed .pr-panel {
+  display: none;
+}
+/* An empty "Link copied" status line takes no room until it has something to say. */
+.what-next .note-status:empty {
+  min-height: 0;
+}
+@media (max-height: 520px) {
+  /* Short viewports scroll as a page already. */
+  .pr-panel {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* The bottom-bar button whose panel is open reads as pressed, so a second tap clearly closes it. */
+.ex-bar .btn[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+@media (pointer: coarse) {
+  /* Disclosure rows and the verdict's glossary names are tap targets, not inline prose links. */
+  .option-review summary,
+  .proof-test summary,
+  .pr-diff summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+  }
+  /* Padding on the inline link grows its hit box without changing the line layout. */
+  .verdict-facts .glossary-link {
+    padding-block: 13px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
 }

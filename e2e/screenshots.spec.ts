@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll, mockData, openExercise, SCREENSHOT_DIR } from './helpers';
+import { expectNoHorizontalScroll, mockData, openExercise, SCREENSHOT_DIR, revealNow } from './helpers';
 
 const GOLD = 'py-mid-017';
 
@@ -38,7 +38,7 @@ test('capture screenshots', async ({ page }, info) => {
     );
   });
   await page.reload();
-  await expect(page.getByRole('link', { name: /Continue/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Continue' }).getByRole('link').first()).toBeVisible();
   await shot('home-light');
 
   await page.goto('./#/browse');
@@ -53,17 +53,15 @@ test('capture screenshots', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Questions (3)' }).click();
   const panel = page.getByRole('dialog', { name: 'Questions' });
   await panel.getByText('Nothing', { exact: true }).click();
-  await panel.getByRole('button', { name: 'Lock in answer' }).click();
   await shot('questions-mcq-light');
   await panel.getByRole('button', { name: 'Next question' }).click();
   const line28 = page.getByRole('region', { name: /^Code:/ }).getByRole('button', { name: 'Line 28', exact: true });
   await line28.scrollIntoViewIfNeeded();
   await line28.click();
   await shot('questions-light');
-  await panel.getByRole('button', { name: 'Lock in answer' }).click();
 
   // After reveal: review
-  await page.getByRole('button', { name: 'Reveal review' }).click();
+  await revealNow(page);
   await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
   await shot('review-light');
   const annotated = page.getByRole('region', { name: /Annotated copy/ });

@@ -6,10 +6,11 @@ import { isUsableSnippet } from './data';
 import type { ProgressMap, SnippetProgress } from '../progress/types';
 import { metas, snippet } from '../test/fixtures';
 import type { Question, ReviewComment } from '../types';
-import { accuracyByTopic, filterSnippets, matchesSearch, neighbours, pickContinue, pickNext, progressByGroup, seededOrder } from './library';
-import { EMPTY_FILTERS, sanitizePrefs, type Filters } from './prefs';
+import { accuracyByTopic, filterSnippets, isMissed, matchesSearch, neighbours, pickContinue, pickContinueList, pickNext, progressByGroup, retestPick, seededOrder } from './library';
+import { EMPTY_FILTERS, effectiveFilters, effectiveReveal, sanitizePrefs, type Filters } from './prefs';
 import { checkAnswer, formatLines, hasMissedQuestion, hasValue, MAX_LINE_PICKS, score, toDraft, toStoredValue } from './questions';
-import { parseHash } from './router';
+import { hrefFor, parseHash } from './router';
+import { browseFilters, getSessionStatus, setSessionStatus } from './session';
 
 const f = (patch: Partial<Filters> = {}): Filters => ({ ...EMPTY_FILTERS, ...patch });
 const ids = (list: { id: string }[]) => list.map((m) => m.id);
@@ -126,11 +127,17 @@ describe('previous / next in the filtered list', () => {
 });
 
 describe('next exercise', () => {
-  it('picks an unread snippet that matches the filters', () => {
+  it('picks a new snippet that matches the filters before any opened one', () => {
     const progress: ProgressMap = { 'py-mid-017': opened() };
     const pick = pickNext(metas, progress, f({ langs: ['python'] }), false, 'seed-a');
     expect(pick?.id).toBe('py-junior-004');
-    expect(pickNext(metas, { ...progress, 'py-junior-004': revealed() }, f({ langs: ['python'] }), false, 'seed-a')).toBeNull();
+  });
+
+  it('comes back to opened, unrevealed snippets once no new ones are left (peeking never uses one up)', () => {
+    const progress: ProgressMap = { 'py-mid-017': opened(), 'py-junior-004': revealed() };
+    expect(pickNext(metas, progress, f({ langs: ['python'] }), false, 'seed-a')?.id).toBe('py-mid-017');
+    expect(pickNext(metas, progress, f({ langs: ['python'] }), false, 'seed-a', 'py-mid-017')).toBeNull();
+    expect(pickNext(metas, { ...progress, 'py-mid-017': revealed() }, f({ langs: ['python'] }), false, 'seed-a')).toBeNull();
   });
 
   it('is stable for a seed and differs between seeds (not always the first row)', () => {
@@ -159,6 +166,9 @@ describe('next exercise', () => {
     };
     expect(pickContinue(metas, progress)?.id).toBe('ts-junior-003');
     expect(pickContinue(metas, {})).toBeNull();
+    expect(ids(pickContinueList(metas, progress))).toEqual(['ts-junior-003', 'py-mid-017']);
+    expect(ids(pickContinueList(metas, progress, 3, 'ts-junior-003'))).toEqual(['py-mid-017']);
+    expect(ids(pickContinueList(metas, progress, 1))).toEqual(['ts-junior-003']);
   });
 });
 
@@ -195,9 +205,11 @@ describe('answer checking', () => {
     expect(checkAnswer(multi, [0])).toBe(false);
     expect(checkAnswer(multi, [0, 1, 3])).toBe(false);
   });
-  it('line: any selected line inside the accepted range', () => {
+  it('line: every selected line inside the accepted range', () => {
     expect(checkAnswer(line, [28])).toBe(true);
-    expect(checkAnswer(line, [3, 28, 30])).toBe(true);
+    expect(checkAnswer(line, [3, 28, 30])).toBe(false); // a right line among wrong ones is not an answer
+    expect(checkAnswer({ ...line, accept: [10, 12] } as Question, [10, 11, 12])).toBe(true);
+    expect(checkAnswer({ ...line, accept: [10, 12] } as Question, [11, 13])).toBe(false);
     expect(checkAnswer(line, [27, 29])).toBe(false);
     expect(checkAnswer({ ...line, accept: [10, 12] } as Question, [12])).toBe(true);
     expect(checkAnswer(line, [])).toBe(false);
@@ -206,7 +218,7 @@ describe('answer checking', () => {
     const everything = Array.from({ length: 31 }, (_, i) => i + 1);
     expect(checkAnswer(line, everything)).toBe(false);
     expect(checkAnswer(line, [24, 25, 26, 27, 28, 29])).toBe(false);
-    expect(checkAnswer(line, [24, 25, 26, 27, 28])).toBe(true);
+    expect(checkAnswer(line, [24, 25, 26, 27, 28])).toBe(false);
     expect(hasValue(line, everything)).toBe(false);
     expect(MAX_LINE_PICKS).toBe(5);
   });
@@ -238,7 +250,8 @@ describe('answer checking', () => {
 
 describe('review layout', () => {
   const c = (start: number, end: number, severity: ReviewComment['severity'] = 'nit'): ReviewComment => ({ start, end, severity, html: '<p>x</p>' });
-  const flat = (items: ReturnType<typeof buildReviewItems>) => items.map((i) => (i.type === 'line' ? `L${i.n}` : i.type === 'thread' ? `T${i.comment.start}-${i.comment.end}` : `gap${i.from}-${i.to}`));
+  const flat = (items: ReturnType<typeof buildReviewItems>) =>
+    items.map((i) => (i.type === 'line' ? `L${i.n}` : i.type === 'thread' ? `T${i.comment.start}-${i.comment.end}` : i.type === 'mine' ? `M${i.flag.start}-${i.flag.end}` : `gap${i.from}-${i.to}`));
 
   it('puts each thread directly under its last referenced line, in line order', () => {
     const f = flat(buildReviewItems([c(1, 31), c(22, 29), c(23, 23), c(1, 1)], 31, false));
@@ -374,7 +387,12 @@ describe('code line rendering helpers', () => {
 describe('prefs and routes', () => {
   it('sanitizes anything into valid prefs', () => {
     const p = sanitizePrefs({ theme: 'neon', fontSize: 99, wrap: 'maybe', paneWidth: 5, showKind: 'yes', filters: { langs: ['python', 'cobol'], kinds: 'bug' }, seed: 7 });
-    expect(p).toMatchObject({ theme: 'system', fontSize: 18, wrap: 'auto', paneWidth: 30, showKind: false, practiceMode: false });
+    expect(p).toMatchObject({ theme: 'system', fontSize: 18, wrap: 'auto', paneWidth: 30, practiceMode: false, onboarded: false, workout: null, focus: null, interview: false });
+    expect(p).not.toHaveProperty('showKind');
+    // The old "show kind before reading" folds into practice mode; a stray workout is dropped.
+    expect(sanitizePrefs({ showKind: true }).practiceMode).toBe(true);
+    expect(sanitizePrefs({ workout: { target: 7, done: [] } }).workout).toBeNull();
+    expect(sanitizePrefs({ workout: { target: 3, done: ['a', 'a', 'b'], startedAt: 'x', triage: true } }).workout).toEqual({ target: 3, done: ['a', 'b'], startedAt: 'x', triage: true });
     expect(p.filters).toEqual(f({ langs: ['python'] }));
     expect(p.seed).toMatch(/^[a-z0-9]+$/);
     expect(sanitizePrefs(null).fontSize).toBe(13); // the test viewport is a phone
@@ -386,8 +404,78 @@ describe('prefs and routes', () => {
     expect(parseHash('#/browse')).toEqual({ name: 'browse' });
     expect(parseHash('#/settings')).toEqual({ name: 'settings' });
     expect(parseHash('#/s/py-mid-017')).toEqual({ name: 'exercise', id: 'py-mid-017' });
+    expect(parseHash('#/glossary')).toEqual({ name: 'glossary' });
+    expect(parseHash('#/glossary/Flag%20Argument')).toEqual({ name: 'glossary', term: 'Flag Argument' });
+    expect(parseHash('#/workout')).toEqual({ name: 'workout' });
+    expect(parseHash('#/set/a,b')).toEqual({ name: 'set', ids: ['a', 'b'] });
     expect(parseHash('#/s/')).toEqual({ name: 'unknown' });
     expect(parseHash('#/nope')).toEqual({ name: 'unknown' });
     expect(parseHash('#/browse?x=1')).toEqual({ name: 'browse' });
+    expect(parseHash('#/again/py-mid-017')).toEqual({ name: 'again', id: 'py-mid-017' });
+    expect(parseHash(hrefFor.again('py-mid-017'))).toEqual({ name: 'again', id: 'py-mid-017' });
+    expect(parseHash('#/again/')).toEqual({ name: 'unknown' });
+  });
+
+  it('accepts old prefs without reading checks or paths, and keeps valid ones', () => {
+    const old = sanitizePrefs({ theme: 'dark', filters: { langs: ['node'] } });
+    expect(old.checks).toBe('auto');
+    expect(old.filters.paths).toEqual([]);
+    expect(sanitizePrefs({ checks: 'never' }).checks).toBe('never');
+    expect(sanitizePrefs({ checks: 'sometimes' }).checks).toBe('auto');
+    expect(sanitizePrefs({ filters: { paths: ['async', 'nope', 'react-ui'] } }).filters.paths).toEqual(['async', 'react-ui']);
+  });
+
+  it('a running Triage workout means a short reveal and short snippets; anything else is full', () => {
+    const base = sanitizePrefs({});
+    expect(effectiveReveal(base)).toBe('full');
+    const triage = sanitizePrefs({ workout: { target: 10, done: [], startedAt: 'x', triage: true } });
+    expect(effectiveReveal(triage)).toBe('short');
+    expect(effectiveFilters(triage).lengths).toEqual(['short']);
+    const finished = sanitizePrefs({ workout: { target: 10, done: [], startedAt: 'x', triage: true, finishedAt: 'y' } });
+    expect(effectiveReveal(finished)).toBe('full');
+    expect(effectiveReveal(sanitizePrefs({ workout: { target: 5, done: [], startedAt: 'x' } }))).toBe('full');
+  });
+});
+
+describe('round 2: Missed, paths and the session status filter', () => {
+  const call = (kind: 'bug' | 'smell' | 'clean') => ({ kind, at: AT, final: true as const });
+
+  it('"Missed" also matches a wrong call or a missed main finding, on revealed snippets only', () => {
+    const progress: ProgressMap = {
+      'ts-junior-003': revealed({ call: call('clean') }), // a bug called clean
+      'react-junior-002': revealed({ call: call('bug') }), // right
+      'node-mid-005': { ...opened(), call: { kind: 'clean', at: AT } }, // not revealed: never "missed"
+    };
+    expect(ids(filterSnippets(metas, progress, f({ statuses: ['missed'] }), false))).toEqual(['ts-junior-003']);
+    const withPrimary = metas.map((m) => (m.id === 'react-junior-002' ? { ...m, primary: 0 } : m));
+    progress['react-junior-002'] = revealed({ call: call('bug'), checks: { '0': { mark: 'missed', at: AT } } });
+    expect(ids(filterSnippets(withPrimary, progress, f({ statuses: ['missed'] }), false))).toEqual(['ts-junior-003', 'react-junior-002']);
+    expect(isMissed(gold, revealed({ call: call('smell') }))).toBe(false);
+    expect(isMissed(gold, { ...opened(), call: { kind: 'bug', at: AT } })).toBe(false);
+  });
+
+  it('filters by path in practice mode only', () => {
+    const withPaths = metas.map((m, i) => ({ ...m, path: i % 2 === 0 ? 'async' : undefined }));
+    expect(filterSnippets(withPaths, {}, f({ paths: ['async'] }), false)).toHaveLength(metas.length);
+    expect(ids(filterSnippets(withPaths, {}, f({ paths: ['async'] }), true))).toEqual(withPaths.filter((m) => m.path === 'async').map((m) => m.id));
+  });
+
+  it('a session status filter overrides the saved one for this visit only', () => {
+    const prefs = { filters: f({ langs: ['python'], statuses: ['new'] }) };
+    expect(browseFilters(prefs)).toEqual(prefs.filters);
+    setSessionStatus(['missed']);
+    expect(getSessionStatus()).toEqual(['missed']);
+    expect(browseFilters(prefs)).toEqual(f({ langs: ['python'], statuses: ['missed'] }));
+    setSessionStatus(null);
+    expect(browseFilters(prefs).statuses).toEqual(['new']);
+  });
+
+  it('retestPick finds the sibling for a missed concept, or nothing', () => {
+    const lib = metas.map((m) => (m.id === 'ts-junior-003' ? { ...m, bugClass: 'off-by-one' } : m.id === 'node-mid-005' ? { ...m, bugClass: 'off-by-one' } : m));
+    const progress: ProgressMap = { 'ts-junior-003': revealed({ call: call('clean'), revealedAt: AT }) };
+    expect(retestPick(lib, progress, EMPTY_FILTERS, false, 's', 'off-by-one')?.id).toBe('node-mid-005');
+    expect(retestPick(lib, progress, EMPTY_FILTERS, false, 's', 'falsy-zero')).toBeNull();
+    progress['node-mid-005'] = opened();
+    expect(retestPick(lib, progress, EMPTY_FILTERS, false, 's', 'off-by-one')).toBeNull();
   });
 });

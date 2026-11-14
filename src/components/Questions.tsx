@@ -1,6 +1,7 @@
-// Questions before reveal (answer and lock in; no correctness shown) and results after reveal.
+// Questions before reveal (answers save as they change; no correctness shown) and results after reveal.
 import { useEffect, useId, useRef } from 'react';
-import { checkAnswer, formatLines, MAX_LINE_PICKS } from '../lib/questions';
+import { useShortcuts, type Shortcuts } from '../lib/hooks';
+import { checkAnswer, formatLines, lineRanges, MAX_LINE_PICKS } from '../lib/questions';
 import { isAnswered, type AnswerRecord } from '../progress/types';
 import type { Question } from '../types';
 import { MAX_SHORT_ANSWER } from '../progress/validate';
@@ -10,20 +11,25 @@ export interface QuestionsPanelProps {
   questions: Question[];
   active: number;
   onActive: (i: number) => void;
-  /** Locked-in answers from progress. */
+  /** Saved answers from progress. */
   answers: Record<string, AnswerRecord>;
   draftOf: (q: Question) => unknown;
+  /** Saves as it changes: there is no separate lock-in step. */
   onDraft: (q: Question, value: unknown) => void;
-  onLock: (q: Question) => void;
-  onUnlock: (q: Question) => void;
-  canLock: (q: Question) => boolean;
   onClose: () => void;
+  /** Questions open one at a time: a later one is locked until the one before it is answered. */
+  inOrder?: boolean;
+  /** No call made yet: answering now marks the call as made with help, and the panel says so. */
+  noCall?: boolean;
   /** 'sheet' docks at the bottom on phones; 'side' is the desktop panel. */
   variant: 'sheet' | 'side';
 }
 
 export function QuestionsPanel(props: QuestionsPanelProps) {
-  const { questions, active, onActive, answers, draftOf, onDraft, onLock, onUnlock, canLock, onClose, variant } = props;
+  const { questions, active, onActive, answers, draftOf, onDraft, onClose, variant, inOrder = false, noCall = false } = props;
+  // In order: the first unanswered question is as far as the learner can go.
+  const firstOpen = questions.findIndex((x) => !isAnswered(answers[x.id]));
+  const reachable = (i: number) => !inOrder || firstOpen === -1 || i <= firstOpen;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const uid = useId();
   const q = questions[active] ?? questions[0];
@@ -43,10 +49,21 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const saved = q ? isAnswered(answers[q.id]) : false;
+  const draft = q ? draftOf(q) : undefined;
+  const toggleOption = (i: number) => {
+    if (!q || (q.type !== 'mcq' && q.type !== 'multi')) return;
+    if (q.type === 'mcq') return onDraft(q, i);
+    const cur = Array.isArray(draft) ? (draft as number[]) : [];
+    onDraft(q, cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]);
+  };
+  // 1-9 pick (or toggle) an option of the question on screen.
+  const optionKeys: Shortcuts = {};
+  if (q && (q.type === 'mcq' || q.type === 'multi')) q.options.slice(0, 9).forEach((_, i) => (optionKeys[String(i + 1)] = () => toggleOption(i)));
+  useShortcuts(optionKeys);
+
   if (!q) return null;
-  const locked = isAnswered(answers[q.id]);
-  const draft = draftOf(q);
-  const lockedCount = questions.filter((x) => isAnswered(answers[x.id])).length;
+  const answeredCount = questions.filter((x) => isAnswered(answers[x.id])).length;
 
   return (
     <section className={`qpanel qpanel-${variant}`} role="dialog" aria-modal="false" aria-labelledby={`${uid}-title`}>
@@ -55,7 +72,7 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
           Questions
         </h2>
         <span className="qpanel-count">
-          {lockedCount} of {questions.length} locked in
+          {answeredCount} of {questions.length} answered
         </span>
         <button type="button" className="icon-btn" aria-label="Close questions" onClick={onClose}>
           <Icon name="close" />
@@ -64,7 +81,7 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
       {questions.length > 1 && (
         <div className="qsteps" role="group" aria-label="Choose a question">
           {questions.map((x, i) => (
-            <button key={x.id} type="button" className="qstep" aria-pressed={i === active} aria-label={`Question ${i + 1}${isAnswered(answers[x.id]) ? ', locked in' : ''}`} onClick={() => onActive(i)}>
+            <button key={x.id} type="button" className="qstep" disabled={!reachable(i)} title={reachable(i) ? undefined : 'Answer the questions before this one first'} aria-pressed={i === active} aria-label={`Question ${i + 1}${isAnswered(answers[x.id]) ? ', answered' : ''}`} onClick={() => onActive(i)}>
               {i + 1}
               {isAnswered(answers[x.id]) && <Icon name="check" />}
             </button>
@@ -72,22 +89,18 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
         </div>
       )}
       <div className="qbody" key={q.id}>
+        {noCall && <p className="qhint q-nocall">Answering first counts your call as made with help.</p>}
         <p className="qprompt" id={`${uid}-prompt`}>
           <Html html={q.prompt} />
         </p>
         {(q.type === 'mcq' || q.type === 'multi') && (
-          <fieldset className="qoptions" disabled={locked} aria-labelledby={`${uid}-prompt`}>
+          <fieldset className="qoptions" aria-labelledby={`${uid}-prompt`}>
             {q.type === 'multi' && <p className="qhint">Select all that apply.</p>}
             {q.options.map((opt, i) => {
               const checked = q.type === 'mcq' ? draft === i : Array.isArray(draft) && draft.includes(i);
-              const toggle = () => {
-                if (q.type === 'mcq') return onDraft(q, i);
-                const cur = Array.isArray(draft) ? (draft as number[]) : [];
-                onDraft(q, cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]);
-              };
               return (
                 <label key={i} className="qoption">
-                  <input type={q.type === 'mcq' ? 'radio' : 'checkbox'} name={`${uid}-${q.id}`} checked={checked} onChange={toggle} />
+                  <input type={q.type === 'mcq' ? 'radio' : 'checkbox'} name={`${uid}-${q.id}`} checked={checked} onChange={() => toggleOption(i)} />
                   <Html html={opt} />
                 </label>
               );
@@ -96,13 +109,13 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
         )}
         {q.type === 'line' && (
           <div className="qline">
-            <p className="qhint">{locked ? 'Your lines are marked in the code.' : `Tap lines in the code. Pick up to ${MAX_LINE_PICKS} lines; tap a line again to remove it.`}</p>
+            <p className="qhint">{`Tap lines in the code. Pick only the lines you mean (up to ${MAX_LINE_PICKS}): every line you pick has to be part of the answer. Tap a line again to remove it.`}</p>
             <p className="qline-picked" aria-live="polite">
               {Array.isArray(draft) && draft.length > 0
                 ? `Selected: line ${formatLines(draft as number[])}${draft.length >= MAX_LINE_PICKS ? ` (${MAX_LINE_PICKS} of ${MAX_LINE_PICKS}, the most you can pick)` : ''}`
                 : 'No lines selected yet.'}
             </p>
-            {!locked && Array.isArray(draft) && draft.length > 0 && (
+            {Array.isArray(draft) && draft.length > 0 && (
               <button type="button" className="btn btn-quiet" onClick={() => onDraft(q, [])}>
                 Clear lines
               </button>
@@ -114,27 +127,16 @@ export function QuestionsPanel(props: QuestionsPanelProps) {
             <label htmlFor={`${uid}-short`} className="qhint">
               Your answer. You will compare it with a model answer after the reveal.
             </label>
-            <textarea id={`${uid}-short`} rows={3} maxLength={MAX_SHORT_ANSWER} value={typeof draft === 'string' ? draft : ''} disabled={locked} onChange={(e) => onDraft(q, e.target.value)} />
+            <textarea id={`${uid}-short`} rows={3} maxLength={MAX_SHORT_ANSWER} value={typeof draft === 'string' ? draft : ''} onChange={(e) => onDraft(q, e.target.value)} />
             <CharCounter length={typeof draft === 'string' ? draft.length : 0} max={MAX_SHORT_ANSWER} />
           </div>
         )}
         <div className="qactions">
-          {locked ? (
-            <>
-              <p className="qlocked" role="status">
-                Answer locked in. Results appear after the reveal.
-              </p>
-              <button type="button" className="btn" onClick={() => onUnlock(q)}>
-                Change answer
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-primary" disabled={!canLock(q)} onClick={() => onLock(q)}>
-              Lock in answer
-            </button>
-          )}
+          <p className="qlocked" role="status">
+            {saved ? 'Saved. You can change it until you reveal; results appear after the reveal.' : 'Not answered yet.'}
+          </p>
           {questions.length > 1 && active < questions.length - 1 && (
-            <button type="button" className="btn" onClick={() => onActive(active + 1)}>
+            <button type="button" className="btn" disabled={!reachable(active + 1)} onClick={() => onActive(active + 1)}>
               Next question
             </button>
           )}
@@ -182,11 +184,75 @@ function correctAnswer(q: Question) {
       </>
     );
   }
-  if (q.type === 'line') return <>{q.accept[0] === q.accept[1] ? `Line ${q.accept[0]}` : `Any line from ${q.accept[0]} to ${q.accept[1]}`}</>;
+  if (q.type === 'line') {
+    const ranges = lineRanges(q);
+    const one = ([lo, hi]: [number, number]) => (lo === hi ? `line ${lo}` : `lines ${lo}–${hi}`);
+    if (ranges.length === 1) return <>{ranges[0]![0] === ranges[0]![1] ? `Line ${ranges[0]![0]}` : `Lines ${ranges[0]![0]}–${ranges[0]![1]}, or any of them`}</>;
+    return <>Each of {ranges.map(one).join(' and ')}</>;
+  }
   return <Html html={q.modelAnswer} />;
 }
 
-export function QuestionResults({ questions, answers, onGrade }: { questions: Question[]; answers: Record<string, AnswerRecord>; onGrade: (q: Question, correct: boolean) => void }) {
+/** "Why people pick this": every option with its rationale, the learner's picks and the key marked. */
+function OptionReview({ q, picked }: { q: Extract<Question, { type: 'mcq' | 'multi' }>; picked: number[] }) {
+  if (!q.why || q.why.every((w) => !w)) return null;
+  return (
+    <details className="option-review">
+      <summary>Why each option is tempting</summary>
+      <ul>
+        {q.options.map((opt, i) => {
+          const right = q.correct.includes(i);
+          const mine = picked.includes(i);
+          return (
+            <li key={i} className={right ? 'is-right' : mine ? 'is-wrong' : ''}>
+              <span className="option-review-opt">
+                <Html html={opt} />
+                {right && <Pill tone="green">Correct</Pill>}
+                {mine && <Pill tone={right ? 'green' : 'red'}>Your pick</Pill>}
+              </span>
+              {q.why![i] && <Html as="span" className="option-review-why" html={q.why![i]!} />}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+/** Short answers with key points: the learner ticks what their answer covered; all ticked counts as correct. */
+function PointCheck({ q, a, index, onGradePoints }: { q: Extract<Question, { type: 'short' }>; a: AnswerRecord; index: number; onGradePoints: (q: Question, points: number[], total: number) => void }) {
+  const points = q.points ?? [];
+  const ticked = a.points ?? [];
+  const toggle = (i: number) => onGradePoints(q, ticked.includes(i) ? ticked.filter((x) => x !== i) : [...ticked, i], points.length);
+  return (
+    <fieldset className="point-check" aria-label={`Key points your answer to question ${index + 1} covered`}>
+      <legend className="qhint">Tick each key point your answer covered. Be strict: a point you only hinted at does not count.</legend>
+      {points.map((pt, i) => (
+        <label key={i} className="point">
+          <input type="checkbox" checked={ticked.includes(i)} onChange={() => toggle(i)} />
+          <Html html={pt} />
+        </label>
+      ))}
+      {a.points !== undefined && (
+        <p className="point-sum" role="status">
+          {ticked.length} of {points.length} key points{ticked.length === points.length ? ': counted as correct.' : '.'}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+export function QuestionResults({
+  questions,
+  answers,
+  onGrade,
+  onGradePoints,
+}: {
+  questions: Question[];
+  answers: Record<string, AnswerRecord>;
+  onGrade: (q: Question, correct: boolean) => void;
+  onGradePoints?: (q: Question, points: number[], total: number) => void;
+}) {
   if (questions.length === 0) return null;
   return (
     <section className="results" aria-label="Question results">
@@ -198,6 +264,7 @@ export function QuestionResults({ questions, answers, onGrade }: { questions: Qu
           // Verdicts are stored at reveal; an answer synced in from another device may not have one yet.
           const correct = a ? (a.correct ?? checkAnswer(q, a.value)) : undefined;
           const ungradedShort = a !== undefined && correct === undefined;
+          const picked = a && Array.isArray(a.value) ? (a.value as number[]) : a && typeof a.value === 'number' ? [a.value] : [];
           return (
             <li key={q.id} className="result">
               <div className="result-head">
@@ -217,7 +284,9 @@ export function QuestionResults({ questions, answers, onGrade }: { questions: Qu
                 <dt>{q.type === 'short' ? 'Model answer' : 'Correct answer'}</dt>
                 <dd>{correctAnswer(q)}</dd>
               </dl>
-              {q.type === 'short' && a && (
+              {q.type === 'short' && a && (q.points?.length && onGradePoints ? (
+                <PointCheck q={q} a={a} index={i} onGradePoints={onGradePoints} />
+              ) : (
                 <div className="result-grade" role="group" aria-label={`Grade your answer to question ${i + 1}`}>
                   <button type="button" className="btn" aria-pressed={correct === true} onClick={() => onGrade(q, true)}>
                     I had it
@@ -226,10 +295,11 @@ export function QuestionResults({ questions, answers, onGrade }: { questions: Qu
                     I missed it
                   </button>
                 </div>
-              )}
+              ))}
               <p className="result-explain">
                 <Html html={q.explanation} />
               </p>
+              {(q.type === 'mcq' || q.type === 'multi') && <OptionReview q={q} picked={picked} />}
             </li>
           );
         })}

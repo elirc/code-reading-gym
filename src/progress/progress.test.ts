@@ -3,7 +3,7 @@ import { createSafeStorage } from '../lib/storage';
 import { ArtifactStore, type ClaudeRuntime } from './ArtifactStore';
 import { LocalStore, LOCAL_PROGRESS_KEY } from './LocalStore';
 import { changedIds, mergeProgress, mergeRecord, sameRecord } from './merge';
-import { ensureOpened, getProgress, getStorageInfo, gradeAnswers, importProgress, initProgress, isProgressLoaded, lockAnswer, revealSnippet, setBookmark, setNote, unlockAnswer } from './state';
+import { ensureOpened, getProgress, getStorageInfo, gradeAnswers, importProgress, initProgress, isProgressLoaded, lockAnswer, recordRecall, revealSnippet, setBookmark, setNote, unlockAnswer } from './state';
 import { emptyMap, isAnswered, type AnswerRecord, type ProgressMap, type ProgressStore, type SnippetProgress } from './types';
 import { parseProgressImport, sanitizeEntry, sanitizeMap, serializeProgress } from './validate';
 
@@ -126,6 +126,7 @@ describe('mergeProgress: properties over random inputs', () => {
       rec.note = pick(r, ['', 'a', 'flags', 'look at 23']);
       rec.noteAt = time(r);
     }
+    if (r() < 0.3) rec.recall = { hit: r() < 0.5, n: 1 + Math.floor(r() * 2), at: time(r) };
     // Normalise exactly as data from any store is normalised.
     return sanitizeEntry(rec, Date.UTC(2030, 0, 1))!;
   }
@@ -655,4 +656,63 @@ describe('ArtifactStore (council spec #9)', () => {
     await expect(anonymous.load()).rejects.toThrow();
   });
   // Queueing, read-before-write, backoff and time limits: see recheck.test.ts.
+});
+
+// ---------------------------------------------------------------- second pass (round 2)
+
+describe('recall: the second pass', () => {
+  const rec = (n: number, at: string, hit = true) => ({ hit, n, at });
+
+  it('merges by higher n, then newer at, in either order', () => {
+    const a = revealed(T(1), { recall: rec(2, T(1), false) });
+    const b = revealed(T(3), { recall: rec(1, T(3), true) });
+    expect(mergeRecord(a, b).recall).toEqual(rec(2, T(1), false));
+    expect(mergeRecord(b, a).recall).toEqual(rec(2, T(1), false));
+    const c = revealed(T(4), { recall: rec(2, T(4), true) });
+    expect(mergeRecord(a, c).recall).toEqual(rec(2, T(4), true));
+    expect(mergeRecord(c, a).recall).toEqual(rec(2, T(4), true));
+    // Same n and time: a stable tiebreak, so both sides converge.
+    const d = revealed(T(4), { recall: rec(2, T(4), false) });
+    expect(mergeRecord(c, d).recall).toEqual(mergeRecord(d, c).recall);
+    expect(mergeRecord(c, c)).toEqual(c);
+  });
+
+  it('a reset (higher epoch) still replaces the whole record, recall included', () => {
+    const old = revealed(T(5), { recall: rec(3, T(5)) });
+    const tomb: SnippetProgress = { status: 'opened', updatedAt: T(1), epoch: 1, reset: true };
+    expect(mergeRecord(old, tomb)).toEqual(tomb);
+    expect(mergeRecord(tomb, old)).toEqual(tomb);
+  });
+
+  it('is sanitized, and dropped on an unrevealed record and from its export', () => {
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(1), recall: { hit: true, n: 2, at: T(2) } })?.recall).toEqual(rec(2, T(2)));
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(3), recall: { hit: true, n: 2, at: T(2) } })?.updatedAt).toBe(T(3));
+    // updatedAt is repaired from the recall time when missing.
+    expect(sanitizeEntry({ status: 'revealed', recall: { hit: false, n: 1, at: T(2) } })?.updatedAt).toBe(T(2));
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(1), recall: { hit: 'yes', n: 1, at: T(2) } })?.recall).toBeUndefined();
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(1), recall: { hit: true, n: 0, at: T(2) } })?.recall).toBeUndefined();
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(1), recall: { hit: true, n: 1.5, at: T(2) } })?.recall).toBeUndefined();
+    expect(sanitizeEntry({ status: 'revealed', updatedAt: T(1), recall: { hit: true, n: 1 } })?.recall?.at).toBe('1970-01-01T00:00:00.000Z');
+    expect(sanitizeEntry({ status: 'opened', updatedAt: T(1), recall: { hit: true, n: 1, at: T(2) } })?.recall).toBeUndefined();
+    const text = serializeProgress(map({ a: { status: 'opened', updatedAt: T(1), recall: rec(1, T(1)) } as SnippetProgress }));
+    expect(text).not.toContain('recall');
+  });
+
+  it('recordRecall counts passes on a revealed snippet only', async () => {
+    await initProgress({ local: new LocalStore(), remote: null });
+    recordRecall('py-mid-017', true);
+    expect(getProgress()['py-mid-017']).toBeUndefined();
+    ensureOpened('py-mid-017');
+    recordRecall('py-mid-017', true);
+    expect(getProgress()['py-mid-017']?.recall).toBeUndefined();
+    revealSnippet('py-mid-017', {});
+    recordRecall('py-mid-017', false);
+    expect(getProgress()['py-mid-017']?.recall).toMatchObject({ hit: false, n: 1 });
+    recordRecall('py-mid-017', true);
+    const r = getProgress()['py-mid-017']!.recall!;
+    expect(r).toMatchObject({ hit: true, n: 2 });
+    expect(getProgress()['py-mid-017']!.updatedAt).toBe(r.at);
+    await tick(5);
+    expect(stored()['py-mid-017']?.recall).toMatchObject({ hit: true, n: 2 });
+  });
 });

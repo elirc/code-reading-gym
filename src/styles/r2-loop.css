@@ -1,0 +1,278 @@
+/*
+ * Round 2, workstream A (exercise loop). Imported from src/components/Reveal.tsx.
+ * Existing tokens only (tokens.css); nothing here overrides app.css beyond the components it names.
+ */
+
+/* ---------- shared: folded blocks (<details>) ---------- */
+
+.reading-checks > summary,
+.verdict-more > summary,
+.compare-others > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.reading-checks > summary:focus-visible,
+.verdict-more > summary:focus-visible,
+.compare-others > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+/* ---------- before reveal: how to read this ---------- */
+
+/* .ex-code is a row flex box holding the code view; with the checks above it, it stacks. */
+.ex-code:has(> .reading-checks) {
+  flex-direction: column;
+}
+.reading-checks {
+  flex: none;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+.reading-checks[open] {
+  padding-bottom: 10px;
+}
+@media (max-width: 767px) {
+  .reading-checks {
+    max-height: 28vh;
+  }
+}
+.reading-checks-lead {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.reading-checks ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.reading-checks li {
+  line-height: 1.45;
+}
+
+/* ---------- your review ---------- */
+
+.yr .yr-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.yr-call-hint {
+  display: none;
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.yr-conf.is-next {
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.yr-next {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+}
+
+/* Phones: the three calls in one compact row, the chosen one's hint below it. */
+@media (max-width: 767px) {
+  .yr-choices {
+    flex-direction: row;
+    gap: 6px;
+  }
+  .yr-choice {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 6px 8px;
+    text-align: center;
+  }
+  .yr-choice input {
+    margin: 0;
+  }
+  .yr-choice:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .yr-choice-hint {
+    display: none;
+  }
+  .yr-call-hint {
+    display: block;
+  }
+  .yr .qbody {
+    gap: 12px;
+  }
+}
+
+/* ---------- questions ---------- */
+
+.q-nocall {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+}
+
+/* ---------- after reveal: verdict, recap, check ---------- */
+
+.verdict-concept {
+  margin: 0;
+}
+.verdict-concept-k {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.verdict-more .verdict-facts {
+  margin-top: 4px;
+}
+.recap,
+.check-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.recap-text {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.check-line p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* ---------- compare ---------- */
+
+.compare-finding.is-main {
+  border-top-color: var(--accent);
+}
+.compare-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@media (min-width: 768px) {
+  .compare-side {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.compare-said {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.compare-said.is-mine {
+  border-left: 3px solid var(--accent);
+}
+.compare-text {
+  overflow-wrap: anywhere;
+}
+.compare-mine {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.compare-mine li {
+  display: flex;
+  flex-direction: column;
+}
+.compare-mine-where {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.compare-none {
+  margin: 0;
+  color: var(--text-2);
+  font-style: italic;
+}
+.compare-others {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.compare-others[open] > .compare-findings {
+  margin-top: 8px;
+}
+
+/* ---------- reflection and what next ---------- */
+
+.note-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.note-prompt {
+  font-weight: 500;
+}
+.what-next-return {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* ---------- triage: short reveal ---------- */
+
+.reveal-full {
+  margin: 0;
+}
+
+/* "Your note from last time" (F3): the learner's own words, set apart from the expert's text. */
+.past-note {
+  margin: 0 0 1rem;
+}
+.past-note-text {
+  margin: 0.25rem 0 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.past-note-src {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.past-note-src a {
+  display: inline-block;
+  min-height: 44px;
+  line-height: 44px;
+}
+@media (pointer: fine) {
+  .past-note-src a {
+    min-height: 0;
+    line-height: inherit;
+  }
+}

@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
+import { openShortcutHelp } from '../components/ShortcutHelp';
 import { MAIN_ID, Segmented, Switch, TopNav } from '../components/ui';
 import { copyText, readClipboardText } from '../lib/clipboard';
 import { useDocumentTitle } from '../lib/hooks';
-import { FONT_MAX, FONT_MIN, setPrefs, usePrefs, type ThemePref, type WrapPref } from '../lib/prefs';
-import { importProgress, useProgress, useStorageInfo } from '../progress/state';
+import { FONT_MAX, FONT_MIN, setPrefs, usePrefs, type ChecksPref, type ThemePref, type WrapPref } from '../lib/prefs';
+import { getProgress, importProgress, resetAllProgress, useProgress, useStorageInfo } from '../progress/state';
+import { notesMarkdown, saveFile } from '../lib/exportFiles';
+import type { SnippetMeta } from '../types';
 import type { SyncStatus } from '../progress/types';
 import { parseProgressImport, serializeProgress } from '../progress/validate';
 
@@ -22,7 +25,10 @@ const SYNC_HINT: Record<SyncStatus, string> = {
   unavailable: 'The synced copy could not be reached. Progress is still saved in this browser and will sync when it can; Copy progress works meanwhile.',
 };
 
-export function Settings({ knownIds }: { knownIds: ReadonlySet<string> | null }) {
+export function Settings({ knownIds, index = null }: { knownIds: ReadonlySet<string> | null; index?: SnippetMeta[] | null }) {
+  const [fileNotice, setFileNotice] = useState<Notice>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetNotice, setResetNotice] = useState<Notice>(null);
   useDocumentTitle('Settings');
   const prefs = usePrefs();
   const progress = useProgress();
@@ -35,8 +41,22 @@ export function Settings({ knownIds }: { knownIds: ReadonlySet<string> | null })
   const { persistent, sync } = useStorageInfo();
   const count = Object.keys(progress).filter((id) => !knownIds || knownIds.has(id)).length;
 
+  const onDownload = (what: 'json' | 'md') => {
+    const ok =
+      what === 'json'
+        ? saveFile('code-reading-gym-progress.json', serializeProgress(getProgress()), 'application/json')
+        : saveFile('code-reading-gym-notes.md', notesMarkdown(progress, index ?? []), 'text/markdown');
+    setFileNotice(ok ? { tone: 'ok', text: what === 'json' ? 'Progress file saved.' : 'Notes saved as Markdown.' } : { tone: 'error', text: 'Downloads are blocked here. Use Copy progress instead.' });
+  };
+  const onReset = () => {
+    const n = resetAllProgress();
+    setConfirmReset(false);
+    setResetNotice({ tone: 'ok', text: `Reset ${n} ${n === 1 ? 'snippet' : 'snippets'}. Every exercise is new again, here and on devices this syncs with.` });
+  };
+
   const onCopy = async () => {
-    const text = serializeProgress(progress);
+    // The raw map, reset markers included, so a reset also reaches the device this is pasted into.
+    const text = serializeProgress(getProgress());
     const ok = await copyText(text);
     if (ok) {
       setExportText(null);
@@ -135,17 +155,34 @@ export function Settings({ knownIds }: { knownIds: ReadonlySet<string> | null })
         <section className="panel" aria-labelledby="set-reading">
           <h2 id="set-reading">Reading</h2>
           <Switch
-            checked={prefs.showKind}
-            onChange={(showKind) => setPrefs({ showKind })}
-            label="Show kind before reading"
-            hint="Shows whether a snippet is a bug, a smell or a clean example before you reveal it. Off keeps every exercise a cold read."
+            checked={prefs.interview}
+            onChange={(interview) => setPrefs({ interview })}
+            label="Interview mode"
+            hint="Shows a timer while you read and asks you to rank your top findings. Off by default: a clock rewards guessing, so use it only to rehearse."
           />
-          <Switch
-            checked={prefs.practiceMode}
-            onChange={(practiceMode) => setPrefs({ practiceMode })}
-            label="Practice mode"
-            hint="Adds topic and kind filters to Browse, for days when you want one kind of exercise."
-          />
+          <div className="field">
+            <span className="field-label">Reading checks before each exercise</span>
+            <Segmented<ChecksPref>
+              label="Reading checks before each exercise"
+              value={prefs.checks}
+              options={[
+                { value: 'auto', label: 'Auto' },
+                { value: 'always', label: 'Open' },
+                { value: 'never', label: 'Folded' },
+              ]}
+              onChange={(checks) => setPrefs({ checks })}
+            />
+            <p className="field-hint">The short list of reading moves for the exercise&rsquo;s track. Auto opens it for your first few exercises at each track, then folds it. Open and Folded keep it that way.</p>
+          </div>
+          <p className="field-hint">Practice mode, which shows each snippet's kind and adds topic filters, is switched in Browse.</p>
+          <div className="field">
+            <button type="button" className="btn" onClick={openShortcutHelp}>
+              Keyboard shortcuts
+            </button>
+            <p className="field-hint">
+              Or press <kbd>?</kbd> on any screen.
+            </p>
+          </div>
         </section>
 
         <section className="panel" aria-labelledby="set-progress">
@@ -200,6 +237,43 @@ export function Settings({ knownIds }: { knownIds: ReadonlySet<string> | null })
               {pasteNotice?.text ?? ''}
             </p>
             <p className="field-hint">Importing merges field by field: a reveal, an answer, a note or a bookmark from either side is kept, and where both sides changed the same thing the newer change wins.</p>
+          </div>
+          <div className="field">
+            <span className="field-label">Save a copy</span>
+            <div className="field-actions">
+              <button type="button" className="btn" onClick={() => onDownload('json')}>
+                Download progress (.json)
+              </button>
+              <button type="button" className="btn" onClick={() => onDownload('md')}>
+                Download notes (.md)
+              </button>
+            </div>
+            <p className={`notice${fileNotice ? ` notice-${fileNotice.tone}` : ''}`} role="status">
+              {fileNotice?.text ?? ''}
+            </p>
+          </div>
+          <div className="field">
+            <span className="field-label">Start over</span>
+            {confirmReset ? (
+              <>
+                <p className="field-hint">This clears every reveal, call, answer, note and bookmark, on this device and on any device it syncs with. Download a copy first if you might want it back.</p>
+                <div className="field-actions">
+                  <button type="button" className="btn btn-danger" onClick={onReset}>
+                    Reset everything
+                  </button>
+                  <button type="button" className="btn" onClick={() => setConfirmReset(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button type="button" className="btn" disabled={count === 0} onClick={() => setConfirmReset(true)}>
+                Reset progress…
+              </button>
+            )}
+            <p className={`notice${resetNotice ? ` notice-${resetNotice.tone}` : ''}`} role="status">
+              {resetNotice?.text ?? ''}
+            </p>
           </div>
         </section>
       </main>

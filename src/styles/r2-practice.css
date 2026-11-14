@@ -1,0 +1,238 @@
+/* Round 2, workstream B ("practice"): Home folds, Due for review, Concepts, Browse outcome marks,
+   the workout recap and the second pass. Existing tokens only; imported by HomeSections.tsx. */
+
+/* ---------- folds (<details>) ---------- */
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.fold > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+.fold[open] > summary {
+  margin-bottom: 8px;
+}
+.coverage {
+  padding: 0 16px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.coverage .progress-grid,
+.coverage .accuracy {
+  margin-top: 8px;
+}
+
+/* ---------- placement ---------- */
+
+.placement-track {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+
+/* ---------- due for review ---------- */
+
+.due-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.due-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.due-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.due-meta {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+/* ---------- workout warm-up ---------- */
+
+.warmup {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  font-size: 0.9375rem;
+}
+
+/* ---------- your reviewing ---------- */
+
+.reviewing-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- concepts and paths ---------- */
+
+.concepts-line {
+  margin: 0;
+}
+.concepts-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.path-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.path-rows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.path-value {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- browse ---------- */
+
+.row-outcome {
+  font-weight: 600;
+}
+.row-outcome-hit {
+  color: var(--ok-text);
+}
+.row-outcome-miss {
+  color: var(--err-text);
+}
+.session-filter {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.session-filter .text-link {
+  min-height: 44px;
+}
+
+/* ---------- workout summary ---------- */
+
+.workout-keyidea {
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
+  color: var(--text);
+  font-size: 0.9375rem;
+}
+.workout-pick fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.workout-pick legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.workout-choices {
+  display: flex;
+  flex-direction: column;
+}
+.workout-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.workout-choice input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ---------- second pass ---------- */
+
+.again {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.again .eyebrow {
+  margin: 0;
+}
+.again-context {
+  margin: 0;
+  color: var(--text-2);
+}
+.again-ask,
+.again-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.again-question {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.again-result h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.again-result h2:focus {
+  outline: none;
+}
+.again-result h2:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.again-hit {
+  color: var(--ok-text);
+}
+.again-miss {
+  color: var(--err-text);
+}
+.again-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.again-check {
+  margin: 0;
+}
+.again-keyidea {
+  font-weight: 500;
+}
+.again-code {
+  min-width: 0;
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ShortcutHelp } from './components/ShortcutHelp';
 import { MAIN_ID, TopNav } from './components/ui';
 import { loadIndex } from './lib/data';
 import { useShortcuts } from './lib/hooks';
@@ -9,6 +10,10 @@ import { applyTheme, watchSystemTheme } from './lib/theme';
 import { initProgress, useProgressLoaded } from './progress/state';
 import { Browse, SEARCH_INPUT_ID } from './screens/Browse';
 import { Exercise, NotFound } from './screens/Exercise';
+import { Glossary } from './screens/Glossary';
+import { SecondPass } from './screens/SecondPass';
+import { SetView } from './screens/SetView';
+import { WorkoutSummary } from './screens/Workout';
 import { Home } from './screens/Home';
 import { Settings } from './screens/Settings';
 import type { SnippetMeta } from './types';
@@ -16,6 +21,15 @@ import type { SnippetMeta } from './types';
 type IndexState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; snippets: SnippetMeta[] };
 
 export function App() {
+  return (
+    <>
+      <Screens />
+      <ShortcutHelp />
+    </>
+  );
+}
+
+function Screens() {
   const route = useRoute();
   const prefs = usePrefs();
   const progressLoaded = useProgressLoaded();
@@ -30,6 +44,14 @@ export function App() {
   useEffect(() => {
     void initProgress();
   }, []);
+
+  // A new screen opens at the top (hash routing keeps the old scroll position otherwise). A
+  // glossary link to one term scrolls to that term itself.
+  const screenKey = route.name === 'exercise' ? `exercise:${route.id}` : route.name === 'again' ? `again:${route.id}` : route.name === 'set' ? `set:${route.ids.join(',')}` : route.name;
+  const skipScroll = route.name === 'glossary' && !!route.term;
+  useEffect(() => {
+    if (!skipScroll) window.scrollTo?.(0, 0);
+  }, [screenKey, skipScroll]);
 
   useEffect(() => {
     let live = true;
@@ -56,7 +78,7 @@ export function App() {
   }, []);
   useShortcuts({ '/': focusSearch });
 
-  if (route.name === 'settings') return <Settings knownIds={knownIds} />;
+  if (route.name === 'settings') return <Settings knownIds={knownIds} index={index.status === 'ready' ? index.snippets : null} />;
 
   if (index.status === 'error') {
     return (
@@ -95,6 +117,14 @@ export function App() {
       return <Browse index={index.snippets} />;
     case 'exercise':
       return <Exercise id={route.id} index={index.snippets} />;
+    case 'again':
+      return <SecondPass id={route.id} index={index.snippets} />;
+    case 'glossary':
+      return <Glossary index={index.snippets} term={route.term} />;
+    case 'workout':
+      return <WorkoutSummary index={index.snippets} />;
+    case 'set':
+      return <SetView index={index.snippets} ids={route.ids} />;
     default:
       return <NotFound what="That page does not exist" />;
   }

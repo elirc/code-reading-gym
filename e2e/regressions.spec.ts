@@ -2,7 +2,7 @@
 // Each test names the finding it pins down.
 import { expect, test, type Page } from '@playwright/test';
 import type { IndexFile } from '../src/types';
-import { blockFonts, expectNoHorizontalScroll, firstGlyphOffsets, indexFile, isPhone, loadSnippet, mockData, openExercise, overrideIndex, overrideSnippet, pageText, storageText } from './helpers';
+import { blockFonts, expectNoHorizontalScroll, firstGlyphOffsets, indexFile, isPhone, loadSnippet, mockData, openExercise, overrideIndex, overrideSnippet, pageText, storageText, makeCall, revealNow } from './helpers';
 
 const GOLD = 'py-mid-017';
 const LONG = 'node-senior-012';
@@ -22,7 +22,7 @@ test.describe('progress model', () => {
     await expect(tabB.locator('.rows .row')).toHaveCount(indexFile.snippets.length);
 
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await page.getByRole('button', { name: 'Bookmark' }).click();
     await page.getByRole('textbox', { name: 'Your note' }).fill('two flags');
     await page.getByRole('textbox', { name: 'Your note' }).blur();
@@ -46,8 +46,7 @@ test.describe('progress model', () => {
     await openExercise(page, GOLD);
     await page.getByRole('button', { name: 'Questions (3)' }).click();
     await page.getByRole('dialog', { name: 'Questions' }).getByText('Nothing', { exact: true }).click();
-    await page.getByRole('button', { name: 'Lock in answer' }).click();
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await page.getByRole('button', { name: 'Bookmark' }).click();
     await page.getByRole('textbox', { name: 'Your note' }).fill('keep me');
 
@@ -80,18 +79,14 @@ test.describe('progress model', () => {
     const seen: string[] = [];
     for (let option = 0; option < 3; option++) {
       await panel.locator('.qoption').nth(option).click();
-      await panel.getByRole('button', { name: 'Lock in answer' }).click();
-      await expect(panel.getByText(/Answer locked in/)).toBeVisible();
       const kept = await storageText(page);
       expect(kept).not.toContain('correct');
       seen.push(JSON.stringify((await progress(page))[LONG]?.answers).replace(/"at":"[^"]+"/g, ''));
-      await panel.getByRole('button', { name: 'Change answer' }).click();
     }
     // The three stored answers differ only by the chosen option.
     expect(new Set(seen.map((s) => s.replace(/"value":\d/, '"value":N'))).size).toBe(1);
 
     await panel.locator('.qoption').nth(2).click();
-    await panel.getByRole('button', { name: 'Lock in answer' }).click();
     await page.goto('./#/settings');
     await page.getByRole('button', { name: 'Copy progress' }).click();
     const exportBox = page.getByRole('textbox', { name: 'Progress export text' });
@@ -103,7 +98,7 @@ test.describe('progress model', () => {
 
     // After reveal the verdict exists, and only then.
     await page.goto(`./#/s/${LONG}`);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await expect(page.getByRole('region', { name: 'Verdict' }).getByText('Questions: 1 of 1 correct')).toBeVisible();
     expect((await progress(page))[LONG]).toMatchObject({ answers: { q1: { value: 2, correct: true } } });
   });
@@ -156,7 +151,7 @@ test.describe('progress model', () => {
     await page.goto('./#/settings');
     await expect(page.locator('.sync-status')).toHaveText('Sync unavailable');
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
     expect((await progress(page))[GOLD]).toMatchObject({ status: 'revealed' });
   });
@@ -168,7 +163,7 @@ test.describe('progress model', () => {
 
   test('spec #5: a note survives a reload without a blur', async ({ page }) => {
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     const note = page.getByRole('textbox', { name: 'Your note' });
     await note.click();
     await page.keyboard.type('typed but never blurred');
@@ -214,7 +209,7 @@ test.describe('progress model', () => {
         return original.call(this, k, v);
       };
     });
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
     await page.getByRole('link', { name: 'Back to browse' }).click();
     await page.getByRole('link', { name: 'Settings' }).click();
@@ -249,7 +244,8 @@ test.describe('robustness and behaviour', () => {
     expect(scrollTop).toBeGreaterThan(500);
     await code.evaluate((el) => ((el as HTMLElement & { __same?: boolean }).__same = true));
 
-    await page.keyboard.press('r');
+    await page.keyboard.press('r'); // no call yet: opens "Your review" (A10)
+    await page.getByRole('dialog', { name: 'Your review' }).getByRole('button', { name: 'Skip and reveal' }).click();
     await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
     if (isPhone(info)) {
       await expect(code).toBeHidden();
@@ -265,8 +261,12 @@ test.describe('robustness and behaviour', () => {
     expect(after).toBeGreaterThan(500);
   });
 
-  test('spec #13 + #14 + #15: half-ticked multi is not graded, stale search does not disable arrows, Shift+R reveals', async ({ page }, info) => {
+  test('spec #14 + #15 (A10): a half-ticked multi saves as the answer, a stale search does not disable arrows, Shift+R reveals after a call', async ({ page }, info) => {
     await page.goto('./#/browse');
+    // Open from the list, so the previous / next arrows apply (a session flag: hash moves keep it).
+    await page.getByRole('link', { name: /Paginated list helper/ }).click();
+    await expect(page.getByRole('region', { name: /^Code:/ })).toBeVisible();
+    await page.evaluate(() => (window.location.hash = '#/browse'));
     await page.getByRole('searchbox', { name: 'Search snippets' }).fill('zzz no such title');
     await expect(page.getByText(/No snippets match/)).toBeVisible();
     await page.evaluate(() => (window.location.hash = '#/s/ts-junior-003'));
@@ -279,10 +279,10 @@ test.describe('robustness and behaviour', () => {
     await panel.getByRole('button', { name: 'Question 2' }).click();
     await panel.locator('.qoption').first().click();
     await page.keyboard.press('Escape');
-    if (isPhone(info)) await page.getByRole('button', { name: 'Reveal review' }).click();
+    await makeCall(page, 'Bug', 'Leaning');
+    if (isPhone(info)) await revealNow(page);
     else await page.keyboard.press('Shift+R');
-    await expect(page.getByRole('region', { name: 'Verdict' }).getByText(/Questions: none answered/)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Question results' }).getByText('Missed')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Verdict' }).getByText(/Questions: \d of 1 correct, 1 skipped/)).toBeVisible();
   });
 
   test('decision 4: a line question takes at most five lines', async ({ page }, info) => {
@@ -290,7 +290,7 @@ test.describe('robustness and behaviour', () => {
     await page.getByRole('button', { name: 'Questions (3)' }).click();
     const panel = page.getByRole('dialog', { name: 'Questions' });
     await panel.getByRole('button', { name: 'Question 2' }).click();
-    await expect(panel.getByText(/Pick up to 5 lines/)).toBeVisible();
+    await expect(panel.getByText(/Pick only the lines you mean \(up to 5\)/)).toBeVisible();
     const code = page.getByRole('region', { name: /^Code:/ });
     for (const n of [1, 2, 3, 4, 5, 6, 7]) {
       const line = code.getByRole('button', { name: `Line ${n}`, exact: true });
@@ -401,7 +401,7 @@ test.describe('layout and reading', () => {
       }
       // The annotated copy is narrower still.
       await openExercise(page, 'react-mid-008');
-      await page.getByRole('button', { name: 'Reveal review' }).click();
+      await revealNow(page);
       await expect(page.getByRole('region', { name: /Annotated copy/ })).toBeVisible();
       const annotated = await firstGlyphOffsets(page, '.code-annotated');
       expect(annotated.filter((o) => Math.abs(o.offset) > 0.5)).toEqual([]);
@@ -475,7 +475,7 @@ test.describe('layout and reading', () => {
     const gold = loadSnippet(GOLD);
     const goldLines = gold.code.source.split('\n');
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await expect(page.getByRole('region', { name: /Annotated copy/ })).toHaveClass(/is-wrap/);
     const between = await select('.code-annotated .code-body', 7, 19); // no card between lines 7 and 19
     expect(between.selection).toBe(goldLines.slice(6, 19).join('\n'));
@@ -509,7 +509,7 @@ test.describe('layout and reading', () => {
     // Scroll up to the code: the sheet is far below, the bar is still at the top of the screen.
     const line28 = page.getByRole('region', { name: /^Code:/ }).getByRole('button', { name: 'Line 28', exact: true });
     await line28.scrollIntoViewIfNeeded();
-    await expect(panel.getByText(/Pick up to 5 lines/)).not.toBeInViewport();
+    await expect(panel.getByText(/Pick only the lines you mean \(up to 5\)/)).not.toBeInViewport();
     await expect(bar).toBeInViewport();
     expect((await bar.boundingBox())!.y).toBeLessThan(2);
     await line28.tap();
@@ -534,7 +534,8 @@ test.describe('layout and reading', () => {
     await expect(last).toBeInViewport();
     const reveal = page.getByRole('button', { name: 'Reveal review' });
     await reveal.scrollIntoViewIfNeeded();
-    await reveal.click();
+    await reveal.click(); // no call yet: opens "Your review" (A10)
+    await page.getByRole('dialog', { name: 'Your review' }).getByRole('button', { name: 'Skip and reveal' }).click();
     const verdict = page.getByRole('region', { name: 'Verdict' });
     await expect(verdict).toBeVisible();
     const lastThread = page.getByRole('region', { name: /Annotated copy/ }).getByRole('article').last();
@@ -585,7 +586,8 @@ test.describe('layout and reading', () => {
     expect((await panel.boundingBox())!.y).toBeGreaterThan((await code.boundingBox())!.y); // a sheet below, not a side panel
     expect((await code.boundingBox())!.width).toBeGreaterThan(700);
     await page.keyboard.press('Escape');
-    await page.keyboard.press('r');
+    await page.keyboard.press('r'); // no call yet: opens "Your review" (A10)
+    await page.getByRole('dialog', { name: 'Your review' }).getByRole('button', { name: 'Skip and reveal' }).click();
     await expect(page.getByRole('tablist', { name: 'Exercise views' })).toBeVisible();
     await expect(page.getByRole('separator')).toHaveCount(0);
     await page.getByRole('tab', { name: 'Write-up' }).click();
@@ -623,7 +625,8 @@ test.describe('layout and reading', () => {
     await page.keyboard.press('Tab'); // leaves the code in one press
     expect(await page.evaluate(() => document.activeElement?.classList.contains('ln'))).toBe(false);
 
-    await page.keyboard.press('r');
+    await page.keyboard.press('r'); // no call yet: opens "Your review" (A10)
+    await page.getByRole('dialog', { name: 'Your review' }).getByRole('button', { name: 'Skip and reveal' }).click();
     await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
     await page.reload(); // the case the review called out: a reload of a revealed snippet
     await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible();
@@ -640,7 +643,7 @@ test.describe('layout and reading', () => {
 
   test('ux M5 + minor 2: whole-file comments do not tint; Comments only shows full ranges and expandable gaps', async ({ page }) => {
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     const annotated = page.getByRole('region', { name: /Annotated copy/ });
     await expect(annotated.getByRole('article')).toHaveCount(7);
     await expect(page.getByText('Annotated copy', { exact: true })).toBeVisible();
@@ -651,7 +654,7 @@ test.describe('layout and reading', () => {
     await expect(annotated.getByRole('article', { name: /whole file/i })).toBeVisible();
 
     await openExercise(page, LONG);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await page.getByRole('switch', { name: 'Comments only' }).click();
     const shown = async () => (await annotated.locator('.cl > .ln').allTextContents()).map(Number);
     const lines = await shown();
@@ -699,16 +702,16 @@ test.describe('layout and reading', () => {
     await page.getByRole('button', { name: 'Questions (1)' }).click();
     const inlineCode = page.getByRole('dialog', { name: 'Questions' }).locator('code').first();
     expect(await inlineCode.evaluate((el) => getComputedStyle(el).fontVariantLigatures)).toBe('none');
-    // minor 11: Reveal is not a second filled button under "Lock in" on the phone sheet.
+    // minor 11 (A10): Reveal is outlined, not filled, until a call exists.
     if (isPhone(info)) {
-      const accent = await page.getByRole('button', { name: 'Lock in answer' }).evaluate((el) => getComputedStyle(el).backgroundColor);
+      const call = await page.getByRole('button', { name: 'Your call' }).evaluate((el) => getComputedStyle(el).backgroundColor);
       const reveal = await page.getByRole('button', { name: 'Reveal review' }).evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(reveal).not.toBe(accent);
+      expect(reveal).not.toBe(call);
     }
     await page.keyboard.press('Escape');
 
     // minor 10: the reveal is announced, kind included.
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await expect(page.locator('[role="status"]', { hasText: /^Review revealed: Clean\./ })).toHaveCount(1);
 
     // minor 7: a table gets borders and scrolls inside itself.
@@ -725,7 +728,7 @@ test.describe('layout and reading', () => {
 
     // minor 3: diff rows are tinted differently and numbered.
     await openExercise(page, GOLD);
-    await page.getByRole('button', { name: 'Reveal review' }).click();
+    await revealNow(page);
     await page.getByRole('tab', { name: 'Write-up' }).click();
     await page.getByRole('group', { name: 'Code version' }).getByRole('button', { name: 'Diff' }).click();
     const diff = page.getByRole('region', { name: /^Diff between/ });

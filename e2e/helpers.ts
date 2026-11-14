@@ -89,6 +89,25 @@ export function spoilersOf(s: Snippet): string[] {
     .filter((x) => x.length >= 4);
 }
 
+/**
+ * Reveal. Without a call, Reveal opens "Your review" first: this takes the "Skip and reveal" link
+ * there, unless the test made a call already.
+ */
+export async function revealNow(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Reveal review' }).first().click();
+  const skip = page.getByRole('button', { name: 'Skip and reveal' });
+  if (await skip.isVisible().catch(() => false)) await skip.click();
+}
+
+/** Make a call in "Your review" (opens and closes the panel). */
+export async function makeCall(page: Page, kind: 'Bug' | 'Smell' | 'Looks fine', confidence?: 'Guess' | 'Leaning' | 'Sure'): Promise<void> {
+  await page.getByRole('button', { name: /^Your (call|review)$/ }).first().click();
+  const panel = page.getByRole('dialog', { name: 'Your review' });
+  await panel.getByRole('radio', { name: new RegExp(`^${kind}`) }).check();
+  if (confidence) await panel.getByRole('button', { name: confidence, exact: true }).click();
+  await page.keyboard.press('Escape');
+}
+
 export async function openExercise(page: Page, id: string): Promise<void> {
   await page.goto(`./#/s/${id}`);
   await expect(page.getByRole('region', { name: /^Code:/ })).toBeVisible();
