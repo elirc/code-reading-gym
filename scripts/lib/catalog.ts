@@ -48,8 +48,9 @@ export const WRITEUP_FOURTH: Record<Kind, string> = {
   bug: 'Fixed version',
   clean: 'What makes this good',
 };
+/** A10: no `Verdict` subsection; the headline and verdict card already say it. */
 export function writeupSections(kind: Kind): string[] {
-  return ['Verdict', 'What to notice', 'Why it matters', WRITEUP_FOURTH[kind], 'Takeaways', 'Go deeper'];
+  return ['What to notice', 'Why it matters', WRITEUP_FOURTH[kind], 'Takeaways', 'Go deeper'];
 }
 
 // ---------------------------------------------------------------------------------------------

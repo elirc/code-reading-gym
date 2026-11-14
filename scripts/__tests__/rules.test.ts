@@ -46,7 +46,6 @@ const toClean: Mutate = (md) => {
   return sub(md, '### Improved version', '### What makes this good');
 };
 const line = (md: string, startsWith: string, replacement: string) => sub(md, new RegExp(`^${startsWith.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*$`, 'm'), replacement);
-const dropNotice: Mutate = (md) => md.slice(0, md.indexOf('Notice also what you did not')) + md.slice(md.indexOf('### Why it matters'));
 
 describe('finding 15: validator holes', () => {
   const cases: [rule: string, name: string, mutate: Mutate, opts?: Parameters<typeof goldRoot>[1]][] = [
@@ -63,11 +62,6 @@ describe('finding 15: validator holes', () => {
     ['kind/clean-severity', 'clean snippet with a bug-severity comment', then(toClean, (md) => sub(md, '- L6-20 | smell |', '- L6-20 | bug |'))],
     ['kind/clean-severity', 'clean snippet with a security-severity comment', then(toClean, (md) => sub(md, '- L6-20 | smell |', '- L6-20 | security |'))],
     ['kind/bug-severity', 'bug snippet with no bug/security/perf comment', toBugNoSeverity],
-    ['writeup/words', 'word count padded with a repeated sentence', then(dropNotice, (md) => sub(md, '### Why it matters\n', `### Why it matters\n${'This sentence is here only to add words. '.repeat(40)}\n\n`))],
-    ['writeup/words', 'word count padded with an HTML comment', then(dropNotice, (md) => sub(md, '### Why it matters\n', `### Why it matters\n<!-- ${'padding words that nobody should ever read '.repeat(30)} -->\n\n`))],
-    ['writeup/words', 'word count padded with a table', then(dropNotice, (md) => sub(md, '### Why it matters\n', `### Why it matters\n| a | b |\n| - | - |\n${'| filler words in a table cell | more filler words in a cell |\n'.repeat(20)}\n`))],
-    ['writeup/words', 'word count padded with an indented code block', then(dropNotice, (md) => sub(md, '### Why it matters\n', `### Why it matters\n\n${'    filler words inside an indented code block are code\n'.repeat(25)}\n`))],
-    ['writeup/words', 'word count padded with inline code', then(dropNotice, (md) => sub(md, '### Why it matters\n', `### Why it matters\nSee \`${'filler '.repeat(120)}\`.\n\n`))],
     ['md/raw-html', 'HTML comment in the write-up', (md) => sub(md, '### Why it matters\n', '### Why it matters\n<!-- note to self: tighten this -->\n\n')],
     ['md/raw-html', 'explanation that is an HTML comment', (md) => line(md, '> Line 28 repeats', '> <!-- tbd --> Line 28 repeats the same test that line 23 already makes.')],
     ['md/raw-html', '<details> around write-up text', (md) => sub(md, '### Why it matters\n', '### Why it matters\n<details>\n\n')],

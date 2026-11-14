@@ -82,8 +82,9 @@ export function activeOverrides(config: HarnessConfig): string[] {
 
 // ---- files ----------------------------------------------------------------------------------------
 
-const SKIP_DIRS = new Set(['__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'node_modules']);
-export const GENERATED_RE = /^(original|improved)\.(py|ts|tsx|mjs)$/;
+// `original/` and `improved/` hold the generated per-file copies of multi-file snippets.
+const SKIP_DIRS = new Set(['__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'node_modules', 'original', 'improved']);
+export const GENERATED_RE = /^(original|improved|base)\.(py|ts|tsx|mjs)$/;
 
 /** Files under `dir`, recursively, as sorted posix paths relative to it. */
 export function listFiles(dir: string, skipGenerated = true): string[] {

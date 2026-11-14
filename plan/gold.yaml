@@ -19,7 +19,7 @@
   level: mid
   topic: logic
   kind: bug
-  primary: [short-circuit-mistake]
+  primary: [boolean-operator-mistake]
   domain: chat
   length: short
   questions: true

@@ -69,6 +69,8 @@ answer: 28
 ### Q3 short
 Product wants to add an "EU" zone with its own rates. Name the two changes to this function that would make that a one-line edit.
 answer: Move the rates into a lookup table keyed by zone and speed, and map countries to zones in one place.
+point: The rates move into a table keyed by zone and speed.
+point: Countries map to zones in one place, so a new zone is new data.
 > Today a new zone means a new branch with its own nested `if express`. With a table, it means one new entry.
 
 ## Review
@@ -82,9 +84,6 @@ answer: Move the rates into a lookup table keyed by zone and speed, and map coun
 - L1-31 | praise | The function is pure: no I/O, no globals, deterministic. That makes the refactor safe to do with a characterization test, so keep that property.
 
 ## Write-up
-
-### Verdict
-This function prices shipping correctly, but it hides six rates and two promotions inside nested conditionals driven by boolean flags. The fix is to turn the rates into data and separate pricing from promotions.
 
 ### What to notice
 Start with the signature: two boolean defaults are the strongest early clue that one function is doing several jobs. Then scan the shape. Lines 6 to 20 repeat the same `if express` split three times with only the numbers changing, which signals a table, not logic. Finally, search for repeated conditions: `country == "US" and not express` appears on lines 23 and 28. Repeated predicates are where rules drift apart.

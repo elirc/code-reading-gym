@@ -159,12 +159,11 @@ describe('each rule fires', () => {
     // ---- write-up ----
     ['writeup/sections', 'renamed subsection', (md) => sub(md, '### Takeaways', '### Lessons')],
     ['writeup/sections', 'missing subsection', (md) => md.slice(0, md.indexOf('### Go deeper'))],
-    ['writeup/sections', 'out of order', (md) => sub(sub(md, '### Verdict', '### TMP'), '### What to notice', '### Verdict').replace('### TMP', '### What to notice')],
+    ['writeup/sections', 'out of order', (md) => sub(sub(md, '### What to notice', '### TMP'), '### Why it matters', '### What to notice').replace('### TMP', '### Why it matters')],
     ['writeup/sections', 'wrong fourth name for the kind', (md) => sub(md, '### Improved version', '### Fixed version')],
     ['writeup/empty', 'empty subsection', (md) => md.slice(0, md.indexOf('- Martin Fowler'))],
-    ['writeup/words', 'too few words for mid', (md) => md.slice(0, md.indexOf('Notice also what you did not')) + md.slice(md.indexOf('### Why it matters'))],
     ['writeup/words', 'too many words for mid', (md) => sub(md, '### Why it matters\n', `### Why it matters\n${Array.from({ length: 60 }, (_, i) => `Filler sentence number ${i} has seven words.`).join(' ')}\n\n`)],
-    ['writeup/words', 'the range follows the track (mid-sized write-up in a senior slot)', (md) => sub(sub(md, 'level: mid', 'level: senior'), 'id: py-mid-017', 'id: py-senior-017'), { path: 'content/python/senior/py-senior-017.md' }],
+    ['writeup/words', 'the ceiling follows the track (a mid-sized write-up in a junior slot)', (md) => sub(md, '### Why it matters\n', `### Why it matters\n${Array.from({ length: 12 }, (_, i) => `Extra sentence number ${i} has seven words.`).join(' ')}\n\n`).replace('level: mid', 'level: junior').replace('id: py-mid-017', 'id: py-junior-017'), { path: 'content/python/junior/py-junior-017.md' }],
     // ---- kind rules ----
     ['kind/smell-fields', 'smell without smells', (md) => sub(md, /smells: \[.*\]/, 'smells: []')],
     ['kind/smell-fields', 'smell without refactorings', (md) => sub(md, /refactorings: \[.*\]/, 'refactorings: []')],
@@ -236,6 +235,22 @@ describe('each rule fires', () => {
     roots.push(root);
     write(root, 'content/python/mid/py-mid-018.md', GOLD_MD);
     expect(errorsOf(validateAll({ root }).issues)).toContain('id/duplicate');
+  });
+});
+
+describe('writeup/key-idea (A11)', () => {
+  const LONG = '- ' + Array.from({ length: 31 }, (_, i) => `word${i}`).join(' ') + '.';
+  test('a first takeaway over 30 words warns, never errors', () => {
+    const issues = run((md) => sub(md, /^- Boolean parameters .*$/m, LONG));
+    expect(errorsOf(issues)).toEqual([]);
+    expect(warnsOf(issues)).toContain('writeup/key-idea');
+    expect(issues.find((i) => i.rule === 'writeup/key-idea')!.message).toMatch(/found 31/);
+  });
+
+  test('exactly 30 words is fine, and only the first bullet counts', () => {
+    const thirty = '- ' + Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ') + '.';
+    expect(warnsOf(run((md) => sub(md, /^- Boolean parameters .*$/m, thirty)))).not.toContain('writeup/key-idea');
+    expect(warnsOf(run((md) => sub(md, /^- When branches differ .*$/m, LONG)))).not.toContain('writeup/key-idea');
   });
 });
 

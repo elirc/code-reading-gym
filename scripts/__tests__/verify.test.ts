@@ -46,6 +46,20 @@ describe('classifyFailure (blocker 1): who raised it?', () => {
     expect(classifyFailure('AssertionError: expected 2 to be 3 // Object.is equality', [], H).kind).toBe('assertion');
   });
 
+  test('jest-dom matcher failures (a plain Error with a matcher hint) are assertions', () => {
+    const at = [`${H}/snippet.test.tsx`];
+    expect(classifyFailure('Error: expect(element).toBeInTheDocument()\n\nelement could not be found in the document', at, H).kind).toBe('assertion');
+    expect(classifyFailure('Error: expect(element).not.toBeDisabled()\n\nReceived element is disabled:\n  <button />', at, H).kind).toBe('assertion');
+    expect(classifyFailure('expect(element).toHaveTextContent()\n\nExpected element to have text content:', at, H).kind).toBe('assertion');
+    expect(classifyFailure('JestExtendError: expect(received).toHaveAttribute("aria-busy", "true")', at, H).kind).toBe('assertion');
+    // strict: other plain Errors from the test file are still the harness's own exception
+    expect(classifyFailure('Error: boom', at, H)).toEqual({ kind: 'harness-exception', where: 'snippet.test.tsx' });
+    expect(classifyFailure('Error: expected any number of assertion, but got none', at, H).kind).toBe('harness-exception');
+    expect(classifyFailure('TypeError: expect(...).toBeInTheDocument is not a function', at, H).kind).toBe('harness-exception');
+    expect(classifyFailure('Error: the call expect(element) failed', at, H).kind).toBe('harness-exception');
+    expect(classifyFailure('TestingLibraryElementError: Unable to find an accessible element with the role "button"', at, H).kind).toBe('harness-exception');
+  });
+
   test('an exception counts only when the innermost harness frame is original.<ext>', () => {
     expect(classifyFailure("KeyError: 'items'", [`${H}/original.py`, `${H}/test_snippet.py`], H)).toEqual({ kind: 'snippet-exception', where: 'original.py' });
     // library code below the snippet does not change who is responsible
@@ -254,7 +268,11 @@ const checkOf = (results: HarnessResult[], id: string, name: string) => {
 const shape = (results: HarnessResult[], id: string) => results.find((r) => r.id === id)!.checks.map((c) => `${c.name} ${c.skipped ? 'skip' : c.ok ? 'ok' : 'FAIL'}`);
 const verdict = (results: HarnessResult[], id: string) => {
   const r = results.find((x) => x.id === id)!;
-  return r.ok ? 'ok' : `FAIL: ${r.checks.filter((c) => !c.ok).map((c) => c.name).join(', ')}`;
+  if (r.ok) return 'ok';
+  const failed = r.checks.filter((c) => !c.ok);
+  // The details go to stderr: the verdict string stays comparable, and a failure says why.
+  console.error(`[verify.test] ${id}: ${failed.map((c) => `${c.name}: ${c.detail}`).join(' | ')}`);
+  return `FAIL: ${failed.map((c) => c.name).join(', ')}`;
 };
 
 const PY_ORIGINAL = 'def page_count(total: int, size: int) -> int:\n    return total // size\n';

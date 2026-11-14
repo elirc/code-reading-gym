@@ -3,19 +3,22 @@
 // Reports every problem (not just the first) and exits non-zero on any error.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import type { Kind, Lang, Level } from '../src/types.ts';
 import {
-  DOMAIN_POOL, FENCE_LANGS, ID_PREFIX, KINDS, LANGS, LEVELS, MAX_LINES, MIN_LINES, QUESTION_TYPES,
+  DOMAIN_POOL, FENCE_EXT, FENCE_LANGS, ID_PREFIX, KINDS, LANGS, LEVELS, MAX_LINES, MIN_LINES, QUESTION_TYPES,
   SEVERITIES, TOPICS, WORD_RANGE, canonicalRefactoring, canonicalSmell, canonicalSmellAnyLang, lengthBucket, maxIdNumber,
-  writeupSections,
+  WRITEUP_FOURTH, writeupSections,
 } from './lib/catalog.ts';
 import { type FormatBlock, checkFormat } from './lib/format.ts';
 import { isWaived, lintHarness, lintSource, loadLintWaivers, loadOverrideAllowlist } from './lib/harness.ts';
 import {
-  type Loaded, type Plan, formatIssues, improvedFence, isMain, loadAll, loadPlan, looksTyped, matchesOnly,
-  parseArgs,
+  type Loaded, type Plan, formatIssues, improvedFence, improvedFiles, improvedSource, isMain, loadAll, loadPlan,
+  looksTyped, matchesOnly, parseArgs,
 } from './lib/load.ts';
-import { type Issue, type ParsedSnippet, parseLineAnswer } from './lib/parse.ts';
+import { type Fence, type Issue, type ParsedSnippet, parseLineAnswer, parseLineRanges } from './lib/parse.ts';
 import { contentDir, rel, resolveRoot, verifyDir } from './lib/paths.ts';
 import { mdFacts, plainKey } from './lib/prose.ts';
 import { type Tok, familyOf, identParts, tokenize } from './lib/tokenize.ts';
@@ -24,6 +27,10 @@ const REQUIRED_FIELDS = [
   'id', 'title', 'headline', 'lang', 'level', 'kind', 'topic', 'tags', 'smells', 'refactorings', 'bug_class',
   'domain', 'context', 'est_minutes',
 ];
+/** Optional fields (amendment A10): teaching aids and exercise formats. */
+const OPTIONAL_FIELDS = ['notice_first', 'false_alarm', 'resembles', 'variant_of', 'path', 'format', 'questions_in_order', 'pr_description', 'clean_style'];
+export const PATHS = ['async', 'security-reviewer', 'data-correctness', 'types-that-lie', 'api-compatibility', 'react-ui', 'operations', 'ai-generated-code'];
+export const FORMATS = ['file', 'diff', 'multi-file'];
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_RE = /^(py|ts|react|node)-(junior|mid|senior)-(\d{3})$/;
 
@@ -33,6 +40,29 @@ export const MIN_EXPLANATION_WORDS = 8;
 export const MIN_REVIEW_WORDS = 12;
 export const MIN_SHORT_ANSWER_WORDS = 3;
 export const MAX_CONTEXT_CHARS = 320;
+/** Round 2 (A11): the first takeaway is the key idea the app shows on its own after reveal. */
+export const MAX_KEY_IDEA_WORDS = 30;
+
+const mdParser = unified().use(remarkParse).use(remarkGfm);
+interface MdNode { type: string; children?: MdNode[]; position?: { start: { offset?: number }; end: { offset?: number } } }
+
+/**
+ * The Markdown of the first item of the first top-level list in `markdown` (the bullet marker
+ * removed), or null when there is none. Used for `### Takeaways`: its first bullet is the key idea.
+ * The compiler renders it with renderInline; the validator counts its words.
+ */
+export function firstListItem(markdown: string): string | null {
+  const tree = mdParser.parse(markdown) as unknown as MdNode;
+  const list = (tree.children ?? []).find((c) => c.type === 'list');
+  const item = list?.children?.[0];
+  const kids = item?.children ?? [];
+  const start = kids[0]?.position?.start.offset;
+  const end = kids[kids.length - 1]?.position?.end.offset;
+  if (start === undefined || end === undefined) return null;
+  // Continuation lines of a list item are indented; drop that indent so the slice reads as plain Markdown.
+  const text = markdown.slice(start, end).split('\n').map((ln, i) => (i === 0 ? ln : ln.replace(/^ {1,4}/, ''))).join('\n').trim();
+  return text || null;
+}
 
 // ---- "tell" lints -----------------------------------------------------------------------------
 // Suppression comments: they name the defect to a linter, and so to the reader. Always an error.
@@ -76,9 +106,11 @@ const phrase = (s: string) => ` ${words(s).map(stem).join(' ')} `;
 type Report = (line: number, rule: string, message: string, level?: 'error' | 'warn') => void;
 
 /** Tells in one code block. `lineOf(n)` maps a code line to a file line; `label` names the block in messages. */
-function codeTells(toks: Tok[], lineOf: (codeLine: number) => number, label: string, issue: Report): void {
-  for (const tok of toks) {
-    const at = lineOf(tok.line);
+function codeTells(toks: Tok[], lineOf: (codeLine: number) => number, label: string, issue: Report, offset = 0): void {
+  for (const raw of toks) {
+    const at = lineOf(raw.line);
+    // Messages name the line as the learner sees it (multi-file listings number across files).
+    const tok = offset ? { ...raw, line: raw.line + offset } : raw;
     if (tok.type === 'comment') {
       const sup = SUPPRESSION.exec(tok.text);
       if (sup) { issue(at, 'tell/suppression', `${label} line ${tok.line}: suppression comment \`${sup[0]}\`; it tells the reader (and hides from the linter) exactly where the problem is`); continue; }
@@ -102,18 +134,41 @@ function codeTells(toks: Tok[], lineOf: (codeLine: number) => number, label: str
   }
 }
 
+/**
+ * The fences of `## Code` with their place in the listing: one per file for multi-file (`offset`
+ * is the number of listing lines before the file), the base and the new version for diff, else
+ * the one block. `key` names the block for the formatter verdicts.
+ */
+export function codeParts(s: ParsedSnippet): { fence: Fence; offset: number; label: string; key: string }[] {
+  if (!s.code) return [];
+  if (s.front.format === 'multi-file' && s.files.length && s.files.length === s.codeFences.length) {
+    return s.codeFences.map((fence, i) => ({ fence, offset: s.files[i]!.start - 1, label: `code (${s.files[i]!.name})`, key: `original:${s.files[i]!.name}` }));
+  }
+  const out = [{ fence: s.code, offset: 0, label: 'code', key: 'original' }];
+  if (s.front.format === 'diff' && s.base) out.push({ fence: s.base, offset: 0, label: 'base code', key: 'base' });
+  return out;
+}
+
+/** Every fence of the improved / fixed version: each file of a multi-file snippet, else the one block. */
+export function improvedFences(s: ParsedSnippet): Fence[] {
+  const files = improvedFiles(s);
+  if (files.length) return files.flatMap((f) => (f.fence ? [f.fence] : []));
+  const one = improvedFence(s);
+  return one ? [one] : [];
+}
+
 export function tellLints(s: ParsedSnippet, issue: Report): void {
   const f = s.front;
-  if (s.code) {
-    const base = s.code.line; // code line n sits on file line base + n
-    codeTells(tokenize(s.code.source, familyOf(s.code.lang)), (n) => base + n, 'code', issue);
+  // Everything in `## Code` is shown before reveal: each file of a multi-file snippet, and the base
+  // version of a diff. Line numbers in messages are the snippet's own (joined, for multi-file).
+  for (const { fence, offset, label } of codeParts(s)) {
+    codeTells(tokenize(fence.source, familyOf(fence.lang)), (n) => fence.line + n, label, issue, offset);
   }
   // The improved / fixed block is shown after reveal, so only suppression comments matter there.
-  const improved = improvedFence(s);
-  if (improved) {
-    for (const tok of tokenize(improved.source, familyOf(improved.lang))) {
+  for (const fence of improvedFences(s)) {
+    for (const tok of tokenize(fence.source, familyOf(fence.lang))) {
       const sup = tok.type === 'comment' ? SUPPRESSION.exec(tok.text) : null;
-      if (sup) issue(improved.line + tok.line, 'tell/suppression', `improved code line ${tok.line}: suppression comment \`${sup[0]}\` is not allowed in published code`);
+      if (sup) issue(fence.line + tok.line, 'tell/suppression', `improved code line ${tok.line}: suppression comment \`${sup[0]}\` is not allowed in published code`);
     }
   }
 
@@ -157,6 +212,22 @@ export function tellLints(s: ParsedSnippet, issue: Report): void {
   spoilers('context', CONTEXT_FAIL, CONTEXT_WARN);
 }
 
+/**
+ * Code lines a piece of prose points at: `line 28`, `lines 27-29`, `lines 27 to 29`, `lines 23 and
+ * 28`, `lines 23, 28`, and the review notation `L28` / `L27-29`.
+ */
+export function mentionedLines(text: string): number[] {
+  const out = new Set<number>();
+  const span = (lo: number, hi: number) => { for (let n = lo; n <= Math.min(hi, lo + 300); n++) out.add(n); };
+  const RANGE = String.raw`(\d+)(?:\s*(?:-|–|to)\s*L?(\d+))?`;
+  for (const m of text.matchAll(new RegExp(String.raw`\blines?\s+${RANGE}((?:\s*(?:,|and|or|&)\s*L?\d+(?:\s*(?:-|–|to)\s*L?\d+)?)*)`, 'gi'))) {
+    span(Number(m[1]), Number(m[2] ?? m[1]));
+    for (const more of (m[3] ?? '').matchAll(/(\d+)(?:\s*(?:-|–|to)\s*L?(\d+))?/g)) span(Number(more[1]), Number(more[2] ?? more[1]));
+  }
+  for (const m of text.matchAll(/\bL(\d+)(?:\s*(?:-|–)\s*L?(\d+))?\b/g)) span(Number(m[1]), Number(m[2] ?? m[1]));
+  return [...out].sort((a, b) => a - b);
+}
+
 // ---- per-snippet validation -------------------------------------------------------------------
 
 export interface ValidateContext {
@@ -176,9 +247,18 @@ const INVISIBLE = new RegExp('[\\u00a0\\u00ad\\u1680\\u180e\\u2000-\\u200f\\u202
 export function formatBlocksOf(l: Loaded): FormatBlock[] {
   const out: FormatBlock[] = [];
   const s = l.snippet;
-  if (s.code && s.code.source.trim() !== '') out.push({ key: `${l.relFile}:original`, fenceLang: s.code.lang, source: s.code.source });
-  const improved = improvedFence(s);
-  if (improved && improved.source.trim() !== '') out.push({ key: `${l.relFile}:improved`, fenceLang: improved.lang, source: improved.source });
+  // One block per file: a multi-file listing is several modules, not one, and each file is
+  // formatted with its own fence language.
+  for (const part of codeParts(s)) {
+    if (part.fence.source.trim() !== '') out.push({ key: `${l.relFile}:${part.key}`, fenceLang: part.fence.lang, source: part.fence.source });
+  }
+  const files = improvedFiles(s);
+  if (files.length) {
+    for (const f of files) if (f.fence && f.source.trim() !== '') out.push({ key: `${l.relFile}:improved:${f.name}`, fenceLang: f.lang, source: f.source });
+  } else {
+    const improved = improvedFence(s);
+    if (improved && improved.source.trim() !== '') out.push({ key: `${l.relFile}:improved`, fenceLang: improved.lang, source: improved.source });
+  }
   return out.filter((b) => ['python', 'typescript', 'tsx', 'javascript'].includes(b.fenceLang));
 }
 
@@ -203,7 +283,7 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
     if (!(key in f)) issue(1, 'front/required', `Missing front matter field \`${key}\``);
   }
   for (const key of Object.keys(f)) {
-    if (!REQUIRED_FIELDS.includes(key)) issue(fl(key), 'front/unknown-field', `Unknown front matter field \`${key}\``, 'warn');
+    if (!REQUIRED_FIELDS.includes(key) && !OPTIONAL_FIELDS.includes(key)) issue(fl(key), 'front/unknown-field', `Unknown front matter field \`${key}\``, 'warn');
   }
   const str = (key: string): string | null => {
     if (!(key in f)) return null;
@@ -316,14 +396,15 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
   const lines = s.codeLines.length;
   const isBlank = (n: number) => (s.codeLines[n - 1] ?? '').trim() === '';
   const improved = improvedFence(s);
-  const codeBlock = (label: string, fence: NonNullable<ParsedSnippet['code']>, key: 'original' | 'improved') => {
+  const codeBlock = (label: string, fence: Fence, key: string, offset = 0) => {
     const at = fence.line;
     if (fence.indent > 0) issue(at, 'code/fence-indent', `The ${label} fence is indented by ${fence.indent}; it must start at column 0 or every code line keeps the extra spaces`);
-    fence.source.split('\n').forEach((text, i) => {
+    fence.source.split('\n').forEach((text, j) => {
+      const i = j + offset; // messages use the listing's numbering (multi-file numbers across files)
       const bad = INVISIBLE.exec(text);
-      if (bad) issue(at + i + 1, 'code/invisible-char', `${label} line ${i + 1} contains an invisible or non-breaking character (U+${bad[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')})`);
-      if (text.length > MAX_CODE_LINE) issue(at + i + 1, 'code/line-length', `${label} line ${i + 1} is ${text.length} characters; the limit is ${MAX_CODE_LINE} (the phone layout and the formatter both assume it)`);
-      if (/[ \t]+$/.test(text)) issue(at + i + 1, 'code/trailing-space', `Trailing whitespace on ${label} line ${i + 1}`, text.trim() === '' ? 'error' : 'warn');
+      if (bad) issue(at + j + 1, 'code/invisible-char', `${label} line ${i + 1} contains an invisible or non-breaking character (U+${bad[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')})`);
+      if (text.length > MAX_CODE_LINE) issue(at + j + 1, 'code/line-length', `${label} line ${i + 1} is ${text.length} characters; the limit is ${MAX_CODE_LINE} (the phone layout and the formatter both assume it)`);
+      if (/[ \t]+$/.test(text)) issue(at + j + 1, 'code/trailing-space', `Trailing whitespace on ${label} line ${i + 1}`, text.trim() === '' ? 'error' : 'warn');
     });
     for (const h of lintSource(`${label}`, fence.source, fence.lang === 'python' ? 'python' : 'js')) {
       if (h.rule === 'harness/ambient') issue(at, 'code/ambient', h.message);
@@ -332,7 +413,7 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
       const toks = tokenize(fence.source, familyOf(fence.lang));
       toks.forEach((t, i) => {
         if (t.type === 'string' && /^["'`]\.\.[\\/]/.test(t.text) && (toks[i - 1]?.text === 'from' || toks[i - 1]?.text === 'import' || toks[i - 1]?.text === '(' && /^(import|require)$/.test(toks[i - 2]?.text ?? ''))) {
-          issue(at + t.line, 'code/outside-import', `${label} line ${t.line} imports ${t.text}, which leaves the harness directory; import siblings (\`./db\`) and stub them in the harness`);
+          issue(at + t.line, 'code/outside-import', `${label} line ${t.line + offset} imports ${t.text}, which leaves the harness directory; import siblings (\`./db\`) and stub them in the harness`);
         }
       });
     }
@@ -341,16 +422,34 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
   };
   if (s.code) {
     const at = s.code.line;
-    if (lang && !FENCE_LANGS[lang].includes(s.code.lang)) {
-      issue(at, 'code/fence-lang', `Fence language \`${s.code.lang || '(none)'}\` is not allowed for ${lang} (use ${FENCE_LANGS[lang].join(' or ')})`);
-    }
     if (lines < MIN_LINES || lines > MAX_LINES) issue(at, 'code/line-count', `Code has ${lines} lines; snippets are ${MIN_LINES} to ${MAX_LINES} lines`);
-    if (lines > 0 && (s.codeLines[0]!.trim() === '' || s.codeLines[lines - 1]!.trim() === '')) {
-      issue(at, 'code/blank-edge', 'Code block starts or ends with a blank line; line numbers must start at the first line of code');
+    // Each fence on its own: every file of a multi-file listing, and the base of a diff.
+    for (const part of codeParts(s)) {
+      const { fence } = part;
+      const fileName = part.key.startsWith('original:') ? part.key.slice('original:'.length) : null;
+      // A React multi-file listing may hold plain `.ts` modules next to its components.
+      const allowed = fileName && lang === 'react' ? [...FENCE_LANGS.react, 'typescript'] : lang ? FENCE_LANGS[lang] : [];
+      const extOk = !fileName || !/\.[a-z]+$/.test(fileName) || (FENCE_EXT[fence.lang] === 'mjs' ? /\.(mjs|js)$/ : new RegExp(`\\.${FENCE_EXT[fence.lang] ?? '-'}$`)).test(fileName);
+      if (lang && fileName && allowed.includes(fence.lang) && !extOk) {
+        issue(fence.line, 'code/fence-lang', `File \`${fileName}\` is in a \`${fence.lang}\` fence; the extension and the fence language must agree`);
+      }
+      if (lang && !allowed.includes(fence.lang)) {
+        issue(fence.line, 'code/fence-lang', `Fence language \`${fence.lang || '(none)'}\` is not allowed for ${lang} (use ${FENCE_LANGS[lang].join(' or ')})`);
+      } else if (part.key === 'base' && fence.lang !== s.code.lang) {
+        issue(fence.line, 'code/fence-lang', `The base fence is \`${fence.lang}\` but the new version is \`${s.code.lang}\`; they must match`);
+      }
+      const src = fence.source.split('\n');
+      if (src[0]!.trim() === '' || src[src.length - 1]!.trim() === '') {
+        issue(fence.line, 'code/blank-edge', `The ${part.label} block starts or ends with a blank line; line numbers must start at the first line of code`);
+      }
+      codeBlock(part.label, fence, part.key, part.offset);
     }
-    codeBlock('code', s.code, 'original');
   }
-  if (improved) codeBlock(kind === 'bug' ? 'fixed code' : 'improved code', improved, 'improved');
+  const impFiles = improvedFiles(s);
+  const impLabel = kind === 'bug' ? 'fixed code' : 'improved code';
+  if (impFiles.length) {
+    for (const f of impFiles) if (f.fence) codeBlock(`${impLabel} (${f.name})`, f.fence, `improved:${f.name}`);
+  } else if (improved) codeBlock(impLabel, improved, 'improved');
 
   // ---- id <-> slot plan ----
   if (id && ctx.plan) {
@@ -382,6 +481,16 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
         issue(s.code.line, 'plan/typed', slot.typed
           ? `Slot ${id} asks for a typed snippet, but the code has no \`->\` return annotation`
           : `Slot ${id} asks for an untyped snippet, but the code has \`->\` return annotations`);
+      }
+      // A9/A10 slot fields the snippet must carry as written.
+      for (const key of ['format', 'clean_style', 'path', 'variant_of'] as const) {
+        // Slots written before A9 (the frozen golds) say only `trap: true`.
+        const raw = (slot as Record<string, unknown>)[key];
+        const want = key === 'clean_style' && raw === undefined && (slot as Record<string, unknown>).trap === true ? 'trap' : raw;
+        const have = f[key];
+        const wantNorm = key === 'format' && (want === undefined || want === 'file') ? undefined : want;
+        const haveNorm = key === 'format' && (have === undefined || have === 'file') ? undefined : have;
+        if (wantNorm !== haveNorm) issue(fl(key in f ? key : 'id'), 'plan/mismatch', `Slot ${id} has \`${key}: ${wantNorm ?? '(none)'}\`, but the snippet has \`${haveNorm ?? '(none)'}\``);
       }
       if (kind === 'bug' && bugClass && Array.isArray(slot.primary) && typeof slot.primary[0] === 'string' && KEBAB.test(slot.primary[0]) && slot.primary[0] !== bugClass) {
         issue(fl('bug_class'), 'plan/primary', `Slot ${id} names bug class \`${slot.primary[0]}\`, but \`bug_class\` is \`${bugClass}\``);
@@ -456,21 +565,62 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
         if (q.answer === null || q.answer === '') {
           issue(q.line, 'questions/answer', `Q${q.n} (${q.type}) has no \`answer:\` line`);
         } else if (q.type === 'line') {
-          const range = parseLineAnswer(q.answer);
-          if (!range) issue(q.answerLine, 'line/answer-format', `Q${q.n}: \`answer: ${q.answer}\` must be a line number or range like \`28\` or \`28-31\``);
-          else {
+          const ranges = parseLineRanges(q.answer);
+          if (!ranges) issue(q.answerLine, 'line/answer-format', `Q${q.n}: \`answer: ${q.answer}\` must be a line number or range like \`28\` or \`28-31\`, or several separated by commas`);
+          else if (ranges.length > 3) issue(q.answerLine, 'line/answer-format', `Q${q.n}: a line answer names at most 3 places`);
+          for (const range of ranges ?? []) {
             const inRange = range[0] >= 1 && range[1] <= lines;
             if (range[0] > range[1]) issue(q.answerLine, 'line/start-end', `Q${q.n}: answer range ${range[0]}-${range[1]} has start after end`);
             if (!inRange) issue(q.answerLine, 'line/range', `Q${q.n}: answer ${q.answer} is outside the code (1-${lines})`);
             if (range[1] - range[0] + 1 > MAX_LINE_ANSWER_SPAN) issue(q.answerLine, 'line/span', `Q${q.n}: answer ${q.answer} accepts ${range[1] - range[0] + 1} lines; a line answer spans at most ${MAX_LINE_ANSWER_SPAN}`);
             if (inRange && range[0] <= range[1] && (isBlank(range[0]) || isBlank(range[1]))) issue(q.answerLine, 'line/blank', `Q${q.n}: answer ${q.answer} starts or ends on a blank line of the code`);
           }
+          if (ranges && ranges.reduce((n, r) => n + r[1] - r[0] + 1, 0) > 5) issue(q.answerLine, 'line/span', `Q${q.n}: the ranges together accept more than 5 lines, the most a learner can pick`);
         } else {
           const facts = mdChecks(q.answer, q.answerLine, `Q${q.n} model answer`);
           if (facts.words < MIN_SHORT_ANSWER_WORDS) issue(q.answerLine, 'questions/answer-short', `Q${q.n}: the model answer has ${facts.words} word(s); give at least ${MIN_SHORT_ANSWER_WORDS}`);
+          // Key points (A10): the learner ticks the ones they covered, which grades better than "I had it".
+          if (q.points.length === 0) issue(q.answerLine, 'short/points', `Q${q.n}: list 2 to 4 \`point:\` lines after \`answer:\`, the ideas a complete answer covers`, 'warn');
+          else if (q.points.length < 2 || q.points.length > 4) issue(q.answerLine, 'short/points', `Q${q.n}: ${q.points.length} key point(s); give 2 to 4`);
+          for (const pt of q.points) mdChecks(pt, q.answerLine, `Q${q.n} key point`);
+        }
+      }
+      if (q.type !== 'short' && q.points.length > 0) issue(q.line, 'questions/points', `Q${q.n}: \`point:\` lines belong to short questions only`);
+      if (q.type === 'mcq' || q.type === 'multi') {
+        const withWhy = q.options.filter((o) => o.why !== undefined).length;
+        if (withWhy > 0 && withWhy < q.options.length) issue(q.line, 'questions/why', `Q${q.n}: ${withWhy} of ${q.options.length} options have a \`why:\` line; give every option one or none`, 'warn');
+        for (const o of q.options) if (o.why) mdChecks(o.why, o.line, `Q${q.n} option rationale`);
+        // Option shape (A8): the key must not be the one option that stands out by length.
+        const lens = q.options.map((o) => plainKey(o.text).length);
+        const keyIdx = q.options.map((o, i) => (o.correct ? i : -1)).filter((i) => i >= 0);
+        // Short values (`0`, `6.5`) are one shape already; only prose options can stand out by length.
+        if (q.type === 'mcq' && keyIdx.length === 1 && lens.length >= 3 && Math.max(...lens) >= 20) {
+          const k = lens[keyIdx[0]!]!;
+          const others = lens.filter((_, i) => i !== keyIdx[0]);
+          const minO = Math.min(...others);
+          const maxO = Math.max(...others);
+          if (k < minO * 0.6 || k > maxO * 1.5) issue(q.line, 'questions/option-shape', `Q${q.n}: the correct option is ${k < minO ? 'much shorter' : 'much longer'} than every other option; give the options one shape so length is not the tell`, 'warn');
         }
       }
     });
+    // A7: no prompt or option may name a line that answers another question.
+    const answerLines = new Map<number, number>();
+    s.questions.forEach((q) => {
+      if (q.type !== 'line' || !q.answer) return;
+      for (const [lo, hi] of parseLineRanges(q.answer) ?? []) for (let n = lo; n <= hi; n++) answerLines.set(n, q.n);
+    });
+    s.questions.forEach((q) => {
+      const reported = new Set<number>();
+      for (const t of [q.prompt, ...q.options.map((o) => o.text)]) {
+        for (const n of mentionedLines(t)) {
+          const owner = answerLines.get(n);
+          if (owner === undefined || owner === q.n || reported.has(n)) continue;
+          reported.add(n);
+          issue(q.line, 'questions/leak', `Q${q.n} names line ${n}, which is the answer to Q${owner}; describe the place without the number`);
+        }
+      }
+    });
+    if (f.questions_in_order !== undefined && typeof f.questions_in_order !== 'boolean') issue(fl('questions_in_order'), 'front/type', '`questions_in_order` must be true or false');
     if (kind === 'bug' && s.questions.length > 0 && !s.questions.some((q) => q.type === 'line')) {
       issue(qLine, 'bug/line-question', 'A bug snippet with questions must include one `line` question that locates the bug');
     }
@@ -520,12 +670,20 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
       if (w.name === 'Takeaways' && (facts.listItems < 2 || facts.listItems > 5 || facts.nonListBlocks > 0)) {
         issue(w.line, 'writeup/takeaways', `\`### Takeaways\` must be a list of 2 to 5 bullets (found ${facts.listItems} bullet(s)${facts.nonListBlocks ? ' plus other text' : ''})`);
       }
+      if (w.name === 'Takeaways') {
+        // A11: the first bullet is the key idea, shown on its own after reveal. Advisory only.
+        const key = firstListItem(w.markdown);
+        const words = key ? mdFacts(key).words : 0;
+        if (key && words > MAX_KEY_IDEA_WORDS) {
+          issue(w.line, 'writeup/key-idea', `The first takeaway is the key idea the app shows on its own after reveal: keep it to one sentence of at most ${MAX_KEY_IDEA_WORDS} words that makes sense without the code (found ${words})`, 'warn');
+        }
+      }
       if (w.name === 'Go deeper' && (facts.listItems < 1 || facts.listItems > 3)) {
         issue(w.line, 'writeup/go-deeper', `\`### Go deeper\` lists 1 to 3 named references (found ${facts.listItems} bullet(s))`, 'warn');
       }
       // The compiler swaps the first code block remark sees for the Improved/Diff toggle; it must be
       // the same block the harness extracts.
-      if ((kind === 'bug' || kind === 'smell') && w.name === expected[3] && improved) {
+      if ((kind === 'bug' || kind === 'smell') && w.name === WRITEUP_FOURTH[kind] && improved) {
         const first = facts.code[0];
         if (!first || first.value !== improved.source || first.lang !== improved.lang) {
           issue(improved.line, 'kind/improved-first-block', `The ${kind === 'bug' ? 'fixed' : 'improved'} file must be the first code block of \`### ${w.name}\` as Markdown reads it: no indented code before it and no wrapper around the fence`);
@@ -533,9 +691,45 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
       }
     }
     if (level) {
-      const [min, max] = WORD_RANGE[level];
-      if (total < min || total > max) issue(wLine, 'writeup/words', `Write-up has ${total} words of prose (code, tables and repeated sentences not counted); ${level} needs ${min} to ${max}`);
+      // A10: ceilings only. A floor made writers pad (A2); say each point once and stop.
+      const [, max] = WORD_RANGE[level];
+      if (total > max) issue(wLine, 'writeup/words', `Write-up has ${total} words of prose (code, tables and repeated sentences not counted); ${level} allows at most ${max}`);
     }
+  }
+
+  // ---- teaching aids and formats (A10) ----
+  if ('notice_first' in f) {
+    const r = typeof f.notice_first === 'string' || typeof f.notice_first === 'number' ? parseLineAnswer(String(f.notice_first)) : null;
+    if (!r || r[0] < 1 || r[1] > lines || r[0] > r[1]) issue(fl('notice_first'), 'front/notice-first', '`notice_first` must be a line or range inside the code, like `L25` or `L22-29`');
+    else if (r[1] - r[0] + 1 > 8) issue(fl('notice_first'), 'front/notice-first', '`notice_first` spans more than 8 lines; point at where to start, not at everything');
+  }
+  if ('false_alarm' in f) {
+    if (kind !== 'clean') issue(fl('false_alarm'), 'front/false-alarm', '`false_alarm` is for clean snippets: the wrong comment a reviewer is tempted to leave');
+    if (typeof f.false_alarm !== 'string' || f.false_alarm.trim().split(/\s+/).length < 12) issue(fl('false_alarm'), 'front/false-alarm', '`false_alarm` needs the tempting comment and why it is wrong, in at least 12 words');
+    else mdChecks(f.false_alarm, fl('false_alarm'), '`false_alarm`');
+  } else if (kind === 'clean' && f.clean_style === 'trap') {
+    issue(fl('kind'), 'front/false-alarm', 'A trap snippet should say in `false_alarm` which wrong comment it invites, and why it is wrong', 'warn');
+  }
+  if ('resembles' in f && (!Array.isArray(f.resembles) || f.resembles.some((x) => typeof x !== 'string' || !x.trim()))) issue(fl('resembles'), 'front/type', '`resembles` must be a list of smell names or bug classes');
+  if ('variant_of' in f && (typeof f.variant_of !== 'string' || !ID_RE.test(f.variant_of))) issue(fl('variant_of'), 'front/type', '`variant_of` must be a snippet id like `py-mid-017`');
+  if ('path' in f && !PATHS.includes(String(f.path))) issue(fl('path'), 'front/enum', `\`path\` must be one of ${PATHS.join(' | ')}`);
+  if ('format' in f && !FORMATS.includes(String(f.format))) issue(fl('format'), 'front/enum', `\`format\` must be one of ${FORMATS.join(' | ')}`);
+  if (f.format === 'diff' && (typeof f.pr_description !== 'string' || f.pr_description.trim().split(/\s+/).length < 8)) issue(fl('format'), 'format/pr', 'A diff exercise needs `pr_description`: the intent of the change, as its author wrote it');
+  if (f.format === 'multi-file' && s.files.length < 2) issue(fl('format'), 'format/files', `A multi-file exercise needs at least 2 files in \`## Code\`, found ${s.files.length}`);
+  if (f.format !== 'diff' && 'pr_description' in f) issue(fl('pr_description'), 'format/pr', '`pr_description` is only for `format: diff`');
+  else if (typeof f.pr_description === 'string') mdChecks(f.pr_description, fl('pr_description'), '`pr_description`');
+  if (f.format === 'diff' && s.base && s.code && s.base.source.trim() === s.code.source.trim()) {
+    issue(s.base.line, 'format/diff', 'The base version is identical to the new version; a diff exercise reviews a change');
+  }
+  if (f.format === 'multi-file' && (kind === 'bug' || kind === 'smell') && improved && impFiles.length === 0) {
+    issue(improved.line, 'format/files', `A multi-file ${kind === 'bug' ? 'fixed' : 'improved'} version names each file it changes with \`file=<path>\` on its fence`);
+  }
+  for (const f2 of impFiles) {
+    if (f2.fence && !s.files.some((x) => x.name === f2.name)) issue(f2.fence.line, 'format/files', `The ${kind === 'bug' ? 'fixed' : 'improved'} version has \`file=${f2.name}\`, which is not a file of \`## Code\``, 'warn');
+  }
+  if ('clean_style' in f) {
+    if (!['trap', 'showcase', 'nits'].includes(String(f.clean_style))) issue(fl('clean_style'), 'front/enum', '`clean_style` must be one of trap | showcase | nits');
+    else if (kind && kind !== 'clean') issue(fl('clean_style'), 'front/clean-style', `\`clean_style\` is for clean snippets, not ${kind}`);
   }
 
   // ---- kind rules ----
@@ -566,17 +760,23 @@ export function validateSnippet(l: Loaded, ctx: ValidateContext): Issue[] {
       issue(fl('bug_class'), 'kind/bug-class', `\`bug_class\` must be null for a ${kind} snippet`);
     }
     if (kind === 'bug' || kind === 'smell') {
-      const fourth = writeupSections(kind)[3]!;
+      const fourth = WRITEUP_FOURTH[kind];
       const sec = s.writeup.find((w) => w.name === fourth);
       const what = kind === 'bug' ? 'fixed' : 'improved';
       if (sec && !improved) {
         issue(sec.line, 'kind/improved-code', `\`### ${fourth}\` must contain the complete ${what} file as a fenced block`);
       } else if (improved && s.code) {
         if (improved.source.trim() === '') issue(improved.line, 'kind/improved-code', `The ${what} code block is empty`);
-        if (improved.lang !== s.code.lang) issue(improved.line, 'kind/improved-lang', `The ${what} block is \`${improved.lang || '(none)'}\` but \`## Code\` is \`${s.code.lang}\`; they must match`);
+        // Multi-file: each file keeps its own fence language; otherwise the one block matches `## Code`.
+        const pairs = impFiles.length
+          ? impFiles.flatMap((x) => { const i = s.files.findIndex((y) => y.name === x.name); const o = s.codeFences[i]; return x.fence && o ? [{ fence: x.fence, want: o.lang }] : []; })
+          : [{ fence: improved, want: s.code.lang }];
+        for (const { fence, want } of pairs) {
+          if (fence.lang !== want) issue(fence.line, 'kind/improved-lang', `The ${what} block is \`${fence.lang || '(none)'}\` but \`## Code\` is \`${want}\`; they must match`);
+        }
         // Token comparison: a "fix" that only adds a comment or moves whitespace fixes nothing.
         const sig = (src: string, fenceLang: string) => tokenize(src, familyOf(fenceLang)).filter((t) => t.type !== 'comment').map((t) => t.text).join('\u0001');
-        if (sig(improved.source, improved.lang) === sig(s.code.source, s.code.lang)) {
+        if (sig(improvedSource(s) ?? improved.source, improved.lang) === sig(s.code.source, s.code.lang)) {
           issue(improved.line, 'kind/improved-identical', `The ${what} version is identical to the original (comments and whitespace aside)`);
         }
       }

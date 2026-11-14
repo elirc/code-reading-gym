@@ -197,6 +197,21 @@ describe('coverage', () => {
     expect(r.plan!.extra).toEqual(['py-mid-099']);
   });
 
+  test('checks the A9 recipe: slot format, smell band, topic tolerance and progress per wave, format and path', () => {
+    const plan = GOLD_SLOT.replace('  brief:', '  format: diff\n  path: api-compatibility\n  wave: core\n  brief:');
+    const root = goldRoot(undefined, { plan });
+    roots.push(root);
+    const r = coverage({ root });
+    expect(r.plan!.mismatched).toEqual([{ id: 'py-mid-017', fields: ['format: file != diff'] }]);
+    expect(r.plan!.progress['format:diff']).toEqual({ done: 1, planned: 1 });
+    expect(r.plan!.progress['wave:core']).toEqual({ done: 1, planned: 1 });
+    expect(r.plan!.progress['path:api-compatibility']).toEqual({ done: 1, planned: 1 });
+    expect(r.plan!.progress['path:async']).toEqual({ done: 0, planned: 0 });
+    expect(r.problems).toContain('1 smell snippets, expected 208-256 (A9 share band)');
+    expect(r.problems.some((p) => p.startsWith('python/mid: topic refactoring 1, expected '))).toBe(true);
+    expect(r.problems.join('\n')).not.toMatch(/at least 280/);
+  });
+
   test('works without a plan file', () => {
     const root = goldRoot();
     roots.push(root);

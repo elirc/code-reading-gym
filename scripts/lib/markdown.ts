@@ -128,10 +128,16 @@ function sanitizeChildren(children: (ElementContent | RootContent)[], hl: CodeHi
   return out;
 }
 
-function toSanitizedHast(markdown: string, hl: CodeHighlighter, improvedMarker: boolean): Root {
+/** Multi-file improved versions: the toggle shows every file, so their other `file=` fences go. */
+function dropFileFences(root: AnyNode): void {
+  root.children = (root.children ?? []).filter((c) => !(c.type === 'code' && /(?:^|\s)file=\S/.test(String(c.meta ?? ''))));
+}
+
+function toSanitizedHast(markdown: string, hl: CodeHighlighter, improvedMarker: boolean, dropFiles = false): Root {
   const mdast = parser.parse(markdown) as MdRoot;
   neutralizeHtml(mdast as unknown as AnyNode);
   if (improvedMarker) replaceFirstCode(mdast as unknown as AnyNode);
+  if (improvedMarker && dropFiles) dropFileFences(mdast as unknown as AnyNode);
   const hast = toHast.runSync(mdast) as Root;
   return { type: 'root', children: sanitizeChildren(hast.children, hl) };
 }
@@ -141,8 +147,8 @@ function stringify(tree: Root): string {
 }
 
 /** Block Markdown (write-up sections, review comments). */
-export function renderBlock(markdown: string, hl: CodeHighlighter, opts: { improvedMarker?: boolean } = {}): string {
-  return stringify(toSanitizedHast(markdown, hl, opts.improvedMarker ?? false));
+export function renderBlock(markdown: string, hl: CodeHighlighter, opts: { improvedMarker?: boolean; dropFileFences?: boolean } = {}): string {
+  return stringify(toSanitizedHast(markdown, hl, opts.improvedMarker ?? false, opts.dropFileFences ?? false));
 }
 
 /**
