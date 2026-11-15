@@ -49,8 +49,8 @@ describe('parseSnippet on the gold snippet', () => {
   });
 
   test('write-up subsections, fences and word counts', () => {
-    expect(snippet.writeup.map((w) => w.name)).toEqual(['Verdict', 'What to notice', 'Why it matters', 'Improved version', 'Takeaways', 'Go deeper']);
-    const improved = snippet.writeup[3]!;
+    expect(snippet.writeup.map((w) => w.name)).toEqual(['What to notice', 'Why it matters', 'Improved version', 'Takeaways', 'Go deeper']);
+    const improved = snippet.writeup[2]!;
     expect(improved.fences).toHaveLength(1);
     expect(improved.fences[0]!.lang).toBe('python');
     expect(improved.fences[0]!.source.split('\n')).toHaveLength(64);
@@ -86,7 +86,7 @@ describe('parser errors carry file and line', () => {
   test('missing required section', () => {
     const { issues } = parse(sub(GOLD_MD, '## Review\n', '## Reviews\n'));
     expect(issues.map((i) => i.rule)).toEqual(expect.arrayContaining(['parse/section', 'parse/section-missing']));
-    expect(issues.find((i) => i.rule === 'parse/section')!.line).toBe(74);
+    expect(issues.find((i) => i.rule === 'parse/section')!.line).toBe(76);
   });
 
   test('sections out of order', () => {
@@ -121,7 +121,7 @@ describe('parser errors carry file and line', () => {
 
   test('malformed review line', () => {
     const { issues } = parse(sub(GOLD_MD, '- L23 | smell |', '- Line 23: smell:'));
-    expect(issues).toContainEqual(expect.objectContaining({ rule: 'parse/review-line', line: 79 }));
+    expect(issues).toContainEqual(expect.objectContaining({ rule: 'parse/review-line', line: 81 }));
   });
 
   test('text before the first write-up subsection', () => {

@@ -13,6 +13,7 @@ bug_class: null
 domain: shipping
 context: Pricing helper in a Django storefront, called from checkout and the cart preview.
 est_minutes: 6
+notice_first: L1
 ---
 
 ## Code
@@ -54,12 +55,16 @@ def calculate_shipping(order, express=False, is_member=False):
 ## Questions
 
 ### Q1 mcq
-A member in the US picks standard shipping on a $40 order. What do they pay?
-- [ ] The standard US rate minus 10%
-- [x] Nothing
-- [ ] The full standard US rate
-- [ ] $5.00 flat
-> The test on line 23 is true for a US order that is not express, so line 24 sets the cost to 0. The 10% discount on line 26 sits in the `else` of that test and only applies to the other member cases.
+Checkout calls `calculate_shipping(order, False, True)` for a US order that weighs 2 kg in total and has a $40 subtotal. What does it return?
+- [x] `0`
+  why: By position this is a member on US standard, which line 24 makes free.
+- [ ] `5.85`
+  why: Applies the member discount from line 26 without seeing that line 23 catches US standard first.
+- [ ] `6.5`
+  why: Prices US standard and misses that the second positional flag is `is_member`.
+- [ ] `15.0`
+  why: Reads the two flags the other way round: `True` as express and `False` as the membership.
+> By position, `False` is `express` and `True` is `is_member`, so this is a member on US standard shipping. The test on line 23 is true for a US order that is not express, so line 24 sets the cost to `0`. `6.5` is the standard rate (5.0 + 2 × 0.75) with the membership ignored. `5.85` applies the 10% discount from line 26, which sits in the `else` of that test and only reaches the other member cases. `15.0` is what you get by reading the two flags the other way round, US express for a non-member, and how easy that misreading is from the call site is the problem with positional booleans.
 
 ### Q2 line
 A non-member's US standard order ships free. Which line holds the condition that decides it?
@@ -69,12 +74,15 @@ answer: 28
 ### Q3 short
 Product wants to add an "EU" zone with its own rates. What has to be written in this function today, and what structure would let the same request be met by adding data only?
 answer: Today it needs a new `elif` on the country with its own nested `if express`/`else` and two more rate formulas. Keep the rates in a table keyed by zone and speed, and map countries to zones in one place; then a new zone is new entries and no new branches.
+point: Today an EU zone means a new branch with its own express split and two hand-written rate formulas.
+point: The rates move into a table keyed by zone and speed.
+point: Countries map to zones in one place, so a new zone is new data rather than new branches.
 > In the improved version an EU zone is one `Zone` member, one `RATES` row and one `ZONE_BY_COUNTRY` entry per EU country. `calculate_shipping` itself does not change.
 
 ## Review
 
 - L1 | smell | Two boolean parameters. A positional call is `calculate_shipping(order, True, False)`, which cannot be read without opening this file, and swapping the two values still runs and returns a price. Replace `express` with a `Speed` enum and make `is_member` keyword-only.
-- L2-4 | design | Weight is a fact about the order, worked out inline in a pricing function. Extract `total_weight_kg(order)` so the cart preview, checkout and anything else that needs the weight share one definition.
+- L2-4 | nit | Weight is a fact about the order, worked out inline in a pricing function. Extracting `total_weight_kg(order)` costs nothing while the function is being reshaped anyway, and gives the cart preview one definition to share.
 - L6-20 | smell | Six rates encoded as nested branches with bare numbers. This is data dressed up as control flow. A table keyed by zone and speed shows all six rates together, and a new zone becomes a new row instead of a new branch.
 - L23 | smell | "US and standard shipping" answers one question, which lanes can ever ship free, and line 28 answers it a second time. Name it once (`domestic_standard`) so that a change to the answer is made in one place.
 - L22-29 | design | Pricing (rate times weight) and promotions (member discount, free shipping) are tangled: `cost` is computed, then overwritten on line 24 or 26, then possibly again on line 29. Price the lane once from the table, then apply the promotions in one place: free shipping returns early and the member factor applies to whatever is left.
@@ -83,9 +91,6 @@ answer: Today it needs a new `elif` on the country with its own nested `if expre
 - L1-31 | praise | The function is pure: no I/O, no globals, deterministic. That makes the refactor safe to do with a characterization test, so keep that property.
 
 ## Write-up
-
-### Verdict
-This function prices shipping correctly, but it hides six rates and two promotions inside nested conditionals driven by two boolean parameters. The fix is to turn the rates into data, replace the `express` flag with an enum, and state the free-shipping rule once.
 
 ### What to notice
 Start with the signature: two boolean parameters with defaults are an early clue that one function does several jobs. Then scan the shape. Lines 6 to 20 repeat the same `if express` split three times with only the numbers changing, which signals a table, not logic. Finally, search for repeated conditions: `order["country"] == "US" and not express` appears on lines 23 and 28.
@@ -102,12 +107,13 @@ The flags cost something at every call site too. `calculate_shipping(order, True
 ### Improved version
 Behavior is preserved. For every order the original can price, with one exception named below, this version returns the same value with the same type: the float operations run in the same order, the result goes through the same `round()`, and free shipping is still the int `0`.
 
-Failures are behavior too. The original reads the weights, the country and the subtotal on every path, so this version does too, in the same order. A missing `subtotal` or a weight that cannot be multiplied by a rate still raises the same exception, even on an order that would ship free. The exception is a country that cannot be hashed, such as a list: the original charged it the international rate, and the dict lookup raises `TypeError`.
+Failures are behavior too, so the reads happen in the same order and bad input raises the same exceptions as before, even on an order that ships free. One edge differs: a country that cannot be hashed, such as a list, now raises `TypeError` where the original charged the international rate.
 
 The signature is not preserved: `express` becomes `speed`, a `Speed` member, and `is_member` is keyword-only. `calculate_shipping(order)` works as before; every call that passed a flag changes in the same commit, and one that is missed raises instead of mispricing.
 
 ```python
 from enum import Enum
+from typing import NamedTuple
 
 
 class Speed(Enum):
@@ -121,13 +127,17 @@ class Zone(Enum):
     INTERNATIONAL = "international"
 
 
+class Rate(NamedTuple):
+    base_fee: float
+    per_kg: float
+
+
 ZONE_BY_COUNTRY = {"US": Zone.DOMESTIC, "CA": Zone.NEIGHBOR, "MX": Zone.NEIGHBOR}
 
-# (base fee, fee per kg) for each zone and speed
 RATES = {
-    Zone.DOMESTIC: {Speed.STANDARD: (5.0, 0.75), Speed.EXPRESS: (12.0, 1.5)},
-    Zone.NEIGHBOR: {Speed.STANDARD: (9.0, 1.1), Speed.EXPRESS: (20.0, 2.25)},
-    Zone.INTERNATIONAL: {Speed.STANDARD: (15.0, 2.0), Speed.EXPRESS: (35.0, 4.0)},
+    Zone.DOMESTIC: {Speed.STANDARD: Rate(5.0, 0.75), Speed.EXPRESS: Rate(12.0, 1.5)},
+    Zone.NEIGHBOR: {Speed.STANDARD: Rate(9.0, 1.1), Speed.EXPRESS: Rate(20.0, 2.25)},
+    Zone.INTERNATIONAL: {Speed.STANDARD: Rate(15.0, 2.0), Speed.EXPRESS: Rate(35.0, 4.0)},
 }
 FREE_SHIPPING_SUBTOTAL = 100
 MEMBER_PRICE_FACTOR = 0.9
@@ -143,8 +153,8 @@ def total_weight_kg(order):
 def calculate_shipping(order, speed=Speed.STANDARD, *, is_member=False):
     weight_kg = total_weight_kg(order)
     zone = ZONE_BY_COUNTRY.get(order["country"], Zone.INTERNATIONAL)
-    base_fee, per_kg = RATES[zone][speed]
-    cost = base_fee + weight_kg * per_kg
+    rate = RATES[zone][speed]
+    cost = rate.base_fee + weight_kg * rate.per_kg
     over_threshold = order["subtotal"] > FREE_SHIPPING_SUBTOTAL
 
     domestic_standard = zone is Zone.DOMESTIC and speed is Speed.STANDARD

@@ -1,7 +1,7 @@
 import { isAnswered, type AnswerRecord, type SnippetProgress } from '../progress/types';
 import type { Question } from '../types';
 
-/** A line question accepts at most this many lines, so "select everything" cannot be marked correct. */
+/** The most lines a learner can pick for one line question. */
 export const MAX_LINE_PICKS = 5;
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === 'number') : []);
@@ -26,7 +26,9 @@ export function hasValue(q: Question, value: unknown): boolean {
  * Checks an answer. Called at reveal (and for answers that arrive from another device without a
  * verdict), never at lock-in: before reveal, correctness must not exist anywhere outside this function.
  * - mcq: exact match. multi: exact set match.
- * - line: any selected line inside the accepted range, with at most MAX_LINE_PICKS lines selected.
+ * - line: every selected line inside an accepted range (at least one, at most MAX_LINE_PICKS), and
+ *   every range found. A pick outside the ranges makes the answer wrong, so tapping several likely
+ *   lines cannot score by luck.
  * - short: no automatic verdict (undefined); the learner self-grades after reveal.
  */
 export function checkAnswer(q: Question, value: unknown): boolean | undefined {
@@ -38,13 +40,20 @@ export function checkAnswer(q: Question, value: unknown): boolean | undefined {
       return picked.size === q.correct.length && q.correct.every((c) => picked.has(c));
     }
     case 'line': {
-      const [lo, hi] = q.accept;
+      const ranges = lineRanges(q);
       const picked = [...new Set(numbers(value))];
-      return picked.length <= MAX_LINE_PICKS && picked.some((n) => n >= lo && n <= hi);
+      const inside = (n: number) => ranges.some(([lo, hi]) => n >= lo && n <= hi);
+      // Every pick inside an accepted range, and every range found.
+      return picked.length > 0 && picked.length <= MAX_LINE_PICKS && picked.every(inside) && ranges.every(([lo, hi]) => picked.some((n) => n >= lo && n <= hi));
     }
     case 'short':
       return undefined;
   }
+}
+
+/** The accepted ranges of a line question. */
+export function lineRanges(q: Extract<Question, { type: 'line' }>): [number, number][] {
+  return q.ranges && q.ranges.length > 0 ? q.ranges : [q.accept];
 }
 
 /** Normalises a draft into the value that gets stored at lock-in. No correctness here. */

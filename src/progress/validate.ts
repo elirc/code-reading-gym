@@ -2,7 +2,7 @@
 // synced store. Everything is normalised to the shape in types.ts (per-field change times, ISO
 // timestamps, no timestamp in the future, no correctness on unrevealed records).
 import { MAX_FUTURE_MS } from './clock';
-import { emptyMap, type AnswerRecord, type ProgressMap, type SnippetProgress } from './types';
+import { CALL_KINDS, CHECK_MARKS, CONFIDENCES, emptyMap, FLAG_SEVERITIES, type AnswerRecord, type CallRecord, type CheckRecord, type FlagRecord, type ProgressMap, type RecallRecord, type SnippetProgress } from './types';
 
 export const EXPORT_APP = 'code-reading-gym';
 export const EXPORT_VERSION = 2;
@@ -11,6 +11,11 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const MAX_NOTE = 10_000;
 /** Longest short answer kept. The answer field enforces the same limit while typing. */
 export const MAX_SHORT_ANSWER = 5_000;
+/** Longest own review comment kept, and the most comments kept per snippet. */
+export const MAX_FLAG_TEXT = 1_000;
+export const MAX_FLAGS = 12;
+const KEY_RE = /^[a-z0-9]{1,16}$/i;
+const posInt = (v: unknown, max = 100_000): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max;
 const MAX_ENTRIES = 5_000;
 /** Stands in for "no time recorded" where a time is required: older than any real change. */
 export const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -53,7 +58,43 @@ function sanitizeAnswer(raw: unknown, fallbackAt: string, revealed: boolean, now
   // Correctness and finality are only ever kept on revealed records.
   if (revealed && correct !== undefined) out.correct = correct;
   if (revealed && raw.final === true) out.final = true;
+  if (revealed && Array.isArray(raw.points)) {
+    const points = [...new Set(raw.points.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 20))].sort((x, y) => x - y);
+    out.points = points;
+  }
   return out;
+}
+
+function sanitizeCall(raw: unknown, revealed: boolean, now: number): CallRecord | null {
+  if (!isObject(raw) || !CALL_KINDS.includes(raw.kind as never)) return null;
+  const out: CallRecord = { kind: raw.kind as CallRecord['kind'], at: time(raw.at, now) ?? EPOCH };
+  if (CONFIDENCES.includes(raw.confidence as never)) out.confidence = raw.confidence as CallRecord['confidence'];
+  if (raw.helped === true) out.helped = true;
+  if (raw.primed === true) out.primed = true;
+  if (typeof raw.seconds === 'number' && Number.isInteger(raw.seconds) && raw.seconds >= 0 && raw.seconds < 86_400) out.seconds = raw.seconds;
+  if (revealed && raw.final === true) out.final = true;
+  return out;
+}
+
+function sanitizeFlag(raw: unknown, revealed: boolean, now: number): FlagRecord | null {
+  if (!isObject(raw)) return null;
+  const at = time(raw.at, now) ?? EPOCH;
+  if (raw.cleared === true) return { start: 1, end: 1, severity: 'nit', text: '', cleared: true, at };
+  if (!posInt(raw.start) || !posInt(raw.end) || raw.end < raw.start || !FLAG_SEVERITIES.includes(raw.severity as never) || typeof raw.text !== 'string') return null;
+  const out: FlagRecord = { start: raw.start, end: raw.end, severity: raw.severity as FlagRecord['severity'], text: raw.text.slice(0, MAX_FLAG_TEXT), at };
+  if (typeof raw.rank === 'number' && Number.isInteger(raw.rank) && raw.rank >= 0 && raw.rank < 100) out.rank = raw.rank;
+  if (revealed && raw.final === true) out.final = true;
+  return out;
+}
+
+function sanitizeCheck(raw: unknown, now: number): CheckRecord | null {
+  if (!isObject(raw) || !CHECK_MARKS.includes(raw.mark as never)) return null;
+  return { mark: raw.mark as CheckRecord['mark'], at: time(raw.at, now) ?? EPOCH };
+}
+
+function sanitizeRecall(raw: unknown, now: number): RecallRecord | null {
+  if (!isObject(raw) || typeof raw.hit !== 'boolean' || !posInt(raw.n, 1_000_000)) return null;
+  return { hit: raw.hit, n: raw.n, at: time(raw.at, now) ?? EPOCH };
 }
 
 /** Returns a clean record, or null when the input is not a usable SnippetProgress. */
@@ -84,9 +125,37 @@ export function sanitizeEntry(raw: unknown, now: number = Date.now()): SnippetPr
     const at = time(raw.noteAt, now);
     if (at) out.noteAt = at;
   }
+  const call = sanitizeCall(raw.call, revealed, now);
+  if (call) out.call = call;
+  if (isObject(raw.flags)) {
+    const flags = Object.create(null) as Record<string, FlagRecord>;
+    for (const [k, f] of Object.entries(raw.flags).slice(0, MAX_FLAGS * 2)) {
+      const clean = KEY_RE.test(k) ? sanitizeFlag(f, revealed, now) : null;
+      if (clean) flags[k] = clean;
+    }
+    if (Object.keys(flags).length > 0) out.flags = flags;
+  }
+  // Self-checks only make sense on a revealed snippet.
+  if (revealed && isObject(raw.checks)) {
+    const checks = Object.create(null) as Record<string, CheckRecord>;
+    for (const [k, c] of Object.entries(raw.checks)) {
+      const clean = /^\d{1,3}$/.test(k) ? sanitizeCheck(c, now) : null;
+      if (clean) checks[k] = clean;
+    }
+    if (Object.keys(checks).length > 0) out.checks = checks;
+  }
+  if (revealed) {
+    const at = time(raw.revealedAt, now);
+    if (at) out.revealedAt = at;
+    // A second pass only exists on a revealed snippet.
+    const recall = sanitizeRecall(raw.recall, now);
+    if (recall) out.recall = recall;
+  }
+  if (posInt(raw.epoch, 1_000_000)) out.epoch = raw.epoch;
+  if (raw.reset === true) out.reset = true;
   // A record whose own time is missing or unreadable is repaired, not thrown away: it takes the
   // newest time found inside it, or the epoch.
-  const inner = maxTime(out.bookmarkedAt, out.noteAt, ...Object.values(out.answers ?? {}).map((a) => a.at));
+  const inner = maxTime(out.bookmarkedAt, out.noteAt, out.call?.at, ...Object.values(out.answers ?? {}).map((a) => a.at), ...Object.values(out.flags ?? {}).map((f) => f.at), ...Object.values(out.checks ?? {}).map((c) => c.at), out.recall?.at);
   out.updatedAt = maxTime(time(raw.updatedAt, now) ?? undefined, inner) ?? EPOCH;
   return out;
 }
@@ -113,13 +182,17 @@ export function sanitizeMap(raw: unknown, opts: SanitizeOptions = {}): { progres
 
 /** Defence in depth: whatever is in memory, an unrevealed record never leaves with correctness on it. */
 export function stripUnrevealedCorrectness(p: SnippetProgress): SnippetProgress {
-  if (p.status === 'revealed' || !p.answers) return p;
-  const answers = Object.create(null) as Record<string, AnswerRecord>;
-  for (const [qid, a] of Object.entries(p.answers)) {
-    const { correct: _dropped, final: _alsoDropped, ...rest } = a;
-    answers[qid] = rest;
+  if (p.status === 'revealed') return p;
+  const { checks: _noChecks, revealedAt: _noTime, recall: _noRecall, ...out } = p;
+  if (p.answers) {
+    const answers = Object.create(null) as Record<string, AnswerRecord>;
+    for (const [qid, a] of Object.entries(p.answers)) {
+      const { correct: _dropped, final: _alsoDropped, points: _points, ...rest } = a;
+      answers[qid] = rest;
+    }
+    out.answers = answers;
   }
-  return { ...p, answers };
+  return out;
 }
 
 export function serializeProgress(progress: ProgressMap, now: Date = new Date()): string {

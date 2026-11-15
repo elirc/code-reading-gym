@@ -1,8 +1,9 @@
-// Checks plan/slots.yaml against the curriculum matrix (docs/spec.md as scaled by
-// docs/amendments.md A1: 75 / 75 / 50 slots per language) and the spread rules, then prints a
-// compact coverage report. Every 25-id window of a cell (001-025, 026-050, 051-075) must follow
-// the base recipe on its own, so the mix is the same throughout a cell. Only the gold slots
-// (plan/gold.yaml) are frozen. Exits 1 with a precise list of violations when anything is off.
+// Checks plan/slots.yaml against the curriculum recipe (docs/spec.md as scaled by docs/amendments.md
+// A1 to 75 / 75 / 50 slots per language, and restructured by A9) and the spread rules, then prints a
+// compact coverage report. Every 25-id window of a cell (001-025, 026-050, 051-075) stays close to its
+// cell's mix (lengths and questions exactly, kinds and topics within WINDOW_TOLERANCE), so the mix is
+// the same throughout a cell. A9 adds clean_style, format, path, wave, variant_of and mechanism.
+// Only the gold slots (plan/gold.yaml) are frozen. Exits 1 with a precise list of violations.
 //   npm run plan:check            full report
 //   npm run plan:check -- --quiet violations and totals only
 import { existsSync, readFileSync } from 'node:fs';
@@ -10,16 +11,21 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import {
-  CELL_SIZE, GENERAL_SMELLS, ID_PREFIX, KIND_RANGE, KINDS, LANGS, LENGTH_MIX, LENGTHS, LEVEL_SCALE, MAX_DOMAIN_PER_CELL,
+  CELL_SIZE, GENERAL_SMELLS, ID_PREFIX, KINDS, LANGS, LENGTH_MIX, LENGTHS, LEVEL_SCALE, MAX_DOMAIN_PER_CELL,
   NODE_SMELLS, PYTHON_SMELLS, REACT_SMELLS, REFACTORINGS, SCALED_MAX_BUG_CLASS_PER_LANG,
-  SCALED_MAX_PRIMARY_SMELL_PER_LANG, SCALED_MIN_SMELL_SNIPPETS, SCALED_TOTAL_SNIPPETS, SMELLS_BY_LANG,
-  TOPIC_MATRIX, TOPICS, TYPESCRIPT_SMELLS, cellSize, normName, scaledKindRange, scaledLengthCount,
-  scaledMaxDomainPerCell, scaledMinTraps, scaledQuestionsCount, scaledTopicCount,
+  SCALED_MAX_PRIMARY_SMELL_PER_LANG, SCALED_TOTAL_SNIPPETS, SMELLS_BY_LANG,
+  TOPICS, TYPESCRIPT_SMELLS, cellSize, normName, scaledLengthCount,
+  scaledMaxDomainPerCell, scaledQuestionsCount,
 } from './lib/catalog.ts';
 import {
-  BRIEF_OVERLAP_MAX, BRIEF_WORDS, BUG_CLASSES, CATALOG_COVERAGE, CROSS_LANG_OVERLAP_MAX, GOLD_FILE, LEVEL_LIST,
-  MIN_DOMAIN_USES_OVERALL, MIN_LONG_BUGS, MIN_ROOMY_TRAPS, MIN_SHORT_PLAIN_CLEANS, MIN_TRAPS_PER_CELL, NODE_FLAVOR_MIX, OPEN_ENDED_RANGE, PLAN_DOMAINS,
-  PYTHON_TYPED_RANGE, QUESTIONS_PER_CELL, SMELL_EXEMPT, SMELL_SHARE_WARN, TOPIC_KINDS,
+  BRIEF_OVERLAP_MAX, BRIEF_WORDS, BUG_CLASSES, CATALOG_COVERAGE, CELL_TOPIC_TOLERANCE, CLEAN_STYLES, CORE_KIND_TOLERANCE,
+  CORE_PER_CELL, CORE_TOLERANCE, CROSS_LANG_OVERLAP_MAX, DIFF_BRIEF, DIFF_PER_CELL, FORMATS, GOLD_FILE, LEVEL_LIST,
+  MAX_MECHANISM_PER_LANG, MAX_VARIANTS_PER_CORE, MECHANISM_PATTERNS, MIN_CORE_PER_PATH, MIN_CORE_TRAPS_PER_CELL,
+  MIN_DOMAIN_USES_OVERALL, MIN_LONG_BUGS, MIN_NITS_PER_CELL, MIN_NON_SMELL_MULTI_FILE_PER_LANG, MIN_PATH_SLOTS,
+  MIN_ROOMY_TRAPS, MIN_SHORT_PLAIN_CLEANS, MIN_TRAPS_PER_CELL, MIN_VARIANT_PAIRS, MULTI_FILE_SMELLS, NITS_RANGE,
+  NODE_FLAVOR_MIX, OPEN_ENDED_RANGE, PATHS, PLAN_DOMAINS, PLAN_KIND_RANGE, PLAN_TOPIC_TOTALS, PYTHON_TYPED_RANGE,
+  QUESTIONS_PER_CELL, SMELL_EXEMPT, SMELL_SHARE_HARD, SMELL_SHARE_TARGET, TOPIC_KINDS, WAVES, WINDOW_TOLERANCE,
+  type CleanStyle, type Format, type SkillPath,
 } from './plan-catalog.ts';
 import type { Kind, Lang, Level, Topic } from '../src/types.ts';
 
@@ -33,6 +39,8 @@ interface Slot {
   primary: string[]; refactorings?: string[]; domain: string;
   length: 'short' | 'medium' | 'long'; questions: boolean; brief: string;
   trap?: boolean; typed?: boolean; flavor?: 'ts' | 'js'; open_ended?: boolean; legacy_class?: boolean;
+  // A9 overlay fields
+  clean_style?: CleanStyle; format?: Format; path?: SkillPath; wave?: 'core' | 'later'; variant_of?: string; mechanism?: string;
 }
 
 const violations: string[] = [];
@@ -56,11 +64,19 @@ if (!Array.isArray(rawList)) {
   process.exit(1);
 }
 
+const goldList: Slot[] = existsSync(GOLD_PATH) ? ((parseYaml(readFileSync(GOLD_PATH, 'utf8')) as Slot[] | null) ?? []) : [];
+const GOLD_IDS = new Set(goldList.map((g) => g.id));
+/** A9 defaults: a missing wave is core only on gold; a missing format is a single file; clean_style follows trap on gold. */
+const waveOf = (s: Slot) => s.wave ?? (GOLD_IDS.has(s.id) ? 'core' : undefined);
+const formatOf = (s: Slot): Format => s.format ?? 'file';
+const styleOf = (s: Slot): CleanStyle | undefined => (s.kind !== 'clean' ? undefined : s.clean_style ?? (GOLD_IDS.has(s.id) ? (s.trap ? 'trap' : 'showcase') : undefined));
+
 // ---- 1. per-slot field validity -------------------------------------------------------------------
 
 const KNOWN_FIELDS = new Set([
   'id', 'lang', 'level', 'topic', 'kind', 'primary', 'refactorings', 'domain', 'length', 'questions',
   'trap', 'typed', 'flavor', 'open_ended', 'legacy_class', 'brief',
+  'clean_style', 'format', 'path', 'wave', 'variant_of', 'mechanism',
 ]);
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim() !== '');
@@ -153,6 +169,28 @@ rawList.forEach((raw, index) => {
     if (s.flavor !== 'ts' && s.flavor !== 'js') bad(where, 'flavor must be ts or js (node slots)');
   } else if (s.flavor !== undefined) bad(where, 'flavor only applies to node slots');
   if (s.trap && !s.questions) bad(where, 'a trap slot must have questions: true (it asks "Is there a bug here?")');
+
+  // A9 fields. Gold slots stay exactly as plan/gold.yaml has them, so they may omit all of these.
+  const isGold = GOLD_IDS.has(s.id);
+  if (s.kind === 'clean') {
+    if (s.clean_style === undefined) { if (!isGold) bad(where, `clean_style must be one of ${CLEAN_STYLES.join(' | ')} (clean slots)`); }
+    else if (!(CLEAN_STYLES as readonly string[]).includes(s.clean_style)) bad(where, `clean_style \`${String(s.clean_style)}\` is not one of ${CLEAN_STYLES.join(' | ')}`);
+    else if ((s.clean_style === 'trap') !== (s.trap === true)) bad(where, `trap: ${String(s.trap)} disagrees with clean_style: ${s.clean_style} (trap is true exactly for the trap style)`);
+  } else if (s.clean_style !== undefined) bad(where, 'clean_style only applies to clean slots');
+  if (s.format !== undefined && !(FORMATS as readonly string[]).includes(s.format)) bad(where, `format \`${String(s.format)}\` is not one of ${FORMATS.join(' | ')}`);
+  if (s.format === 'file') bad(where, 'format: file is the default; omit it');
+  if (s.format === 'diff' && !DIFF_BRIEF.test(s.brief)) bad(where, 'a diff slot\'s brief states the PR\'s intent and names it ("PR ...")');
+  if (s.format !== 'diff' && DIFF_BRIEF.test(s.brief)) bad(where, 'brief describes a PR but format is not diff');
+  if (s.kind === 'smell' && !s.legacy_class && s.primary.some((p) => MULTI_FILE_SMELLS.includes(p)) && s.format !== 'multi-file') {
+    bad(where, `${s.primary.filter((p) => MULTI_FILE_SMELLS.includes(p)).join(', ')} is a cross-module smell: format must be multi-file`);
+  }
+  if (s.format === 'multi-file' && s.length === 'short') bad(where, 'a multi-file slot cannot be short (2-4 files)');
+  if (s.path !== undefined && !(PATHS as readonly string[]).includes(s.path)) bad(where, `path \`${String(s.path)}\` is not one of ${PATHS.join(' | ')}`);
+  if (s.path === 'react-ui' && s.lang !== 'react') bad(where, 'path react-ui is for react slots');
+  if (s.wave === undefined) { if (!isGold) bad(where, `wave must be ${WAVES.join(' | ')}`); }
+  else if (!(WAVES as readonly string[]).includes(s.wave)) bad(where, `wave \`${String(s.wave)}\` is not one of ${WAVES.join(' | ')}`);
+  if (s.mechanism !== undefined && (typeof s.mechanism !== 'string' || !KEBAB.test(s.mechanism))) bad(where, 'mechanism must be a kebab-case slug');
+  if (s.variant_of !== undefined && typeof s.variant_of !== 'string') bad(where, 'variant_of must be a slot id');
   if (s.legacy_class && s.topic !== 'refactoring') bad(where, 'the legacy class exercise must be a refactoring-topic slot');
 
   // brief
@@ -198,19 +236,23 @@ for (const lang of LANGS) {
     const nums = new Set(cell.map(num));
     for (let n = 1; n <= size; n++) if (!nums.has(n)) bad(where, `no slot numbered ${pad3(n)}`);
 
-    // Whole-cell totals, scaled (A1).
+    // Whole-cell totals (A1 scale, A9 recipe). Topics: within CELL_TOPIC_TOLERANCE of a quarter of the level total.
     const topics = count(cell, (s) => s.topic);
     for (const t of TOPICS) {
-      const want = scaledTopicCount(t, level); const got = topics.get(t) ?? 0;
-      if (got !== want) bad(where, `topic ${t}: ${got} slots, matrix says ${want}`);
+      const want = PLAN_TOPIC_TOTALS[level][t] / LANGS.length; const got = topics.get(t) ?? 0;
+      if (Math.abs(got - want) > CELL_TOPIC_TOLERANCE[level]) bad(where, `topic ${t}: ${got} slots, recipe says ${want} +/- ${CELL_TOPIC_TOLERANCE[level]}`);
     }
     const kinds = count(cell, (s) => s.kind);
     for (const k of KINDS) {
-      const [lo, hi] = scaledKindRange(k, level); const got = kinds.get(k) ?? 0;
+      const [lo, hi] = [PLAN_KIND_RANGE[k][0] * scale, PLAN_KIND_RANGE[k][1] * scale]; const got = kinds.get(k) ?? 0;
       if (got < lo || got > hi) bad(where, `kind ${k}: ${got} slots, need ${lo}-${hi}`);
     }
     const traps = cell.filter((s) => s.kind === 'clean' && s.trap).length;
-    if (traps < scaledMinTraps(level)) bad(where, `only ${traps} clean trap slot(s), need at least ${scaledMinTraps(level)}`);
+    if (traps < MIN_TRAPS_PER_CELL * scale) bad(where, `only ${traps} clean trap slot(s), need at least ${MIN_TRAPS_PER_CELL * scale}`);
+    const nits = cell.filter((s) => styleOf(s) === 'nits').length;
+    if (nits < MIN_NITS_PER_CELL) bad(where, `${nits} approve-with-nits slot(s), need at least ${MIN_NITS_PER_CELL}`);
+    const diffs = cell.filter((s) => formatOf(s) === 'diff').length;
+    if (diffs !== DIFF_PER_CELL) bad(where, `${diffs} diff slot(s), the PR-diff pilot has exactly ${DIFF_PER_CELL} per cell`);
     const lengths = count(cell, (s) => s.length);
     for (const l of LENGTHS) {
       const got = lengths.get(l) ?? 0;
@@ -240,16 +282,20 @@ for (const lang of LANGS) {
       if (open < lo || open > hi) bad(where, `${open} open_ended slots, need ${lo}-${hi}`);
     }
 
-    // Same mix throughout: every 25-id window follows the base recipe by itself.
+    // Same mix throughout: every 25-id window follows the base recipe for lengths, questions and flags, and
+    // stays within WINDOW_TOLERANCE of the cell's average for each topic and kind (A9).
     for (let b = 0; b < scale; b++) {
       const lo = b * CELL_SIZE + 1; const hi = lo + CELL_SIZE - 1;
       const win = cell.filter((s) => num(s) >= lo && num(s) <= hi);
       const w = `${where} ${pad3(lo)}-${pad3(hi)}`;
       const n = (f: (s: Slot) => boolean) => win.filter(f).length;
-      for (const t of TOPICS) if (n((s) => s.topic === t) !== TOPIC_MATRIX[t][level]) bad(w, `topic ${t}: ${n((s) => s.topic === t)} slots, recipe says ${TOPIC_MATRIX[t][level]}`);
+      for (const t of TOPICS) {
+        const got = n((s) => s.topic === t); const avg = (topics.get(t) ?? 0) / scale;
+        if (Math.abs(got - avg) > WINDOW_TOLERANCE) bad(w, `topic ${t}: ${got} slots, the cell averages ${avg.toFixed(1)} per 25 (max deviation ${WINDOW_TOLERANCE})`);
+      }
       for (const k of KINDS) {
-        const got = n((s) => s.kind === k);
-        if (got < KIND_RANGE[k][0] || got > KIND_RANGE[k][1]) bad(w, `kind ${k}: ${got} slots, recipe says ${KIND_RANGE[k].join('-')}`);
+        const got = n((s) => s.kind === k); const avg = (kinds.get(k) ?? 0) / scale;
+        if (Math.abs(got - avg) > WINDOW_TOLERANCE) bad(w, `kind ${k}: ${got} slots, the cell averages ${avg.toFixed(1)} per 25 (max deviation ${WINDOW_TOLERANCE})`);
       }
       for (const l of LENGTHS) if (n((s) => s.length === l) !== LENGTH_MIX[l]) bad(w, `length ${l}: ${n((s) => s.length === l)} slots, recipe says ${LENGTH_MIX[l]}`);
       if (n((s) => s.questions) !== QUESTIONS_PER_CELL) bad(w, `${n((s) => s.questions)} slots have questions, recipe says ${QUESTIONS_PER_CELL}`);
@@ -346,8 +392,18 @@ for (const lang of LANGS) {
 }
 
 const smellTotal = slots.filter((s) => s.kind === 'smell').length;
-if (smellTotal < SCALED_MIN_SMELL_SNIPPETS) bad('plan', `${smellTotal} smell-kind slots overall, need at least ${SCALED_MIN_SMELL_SNIPPETS}`);
-if (smellTotal > SMELL_SHARE_WARN * SCALED_TOTAL_SNIPPETS) warnings.push(`${smellTotal} smell-kind slots overall; the target is about 35%`);
+{
+  const share = smellTotal / SCALED_TOTAL_SNIPPETS; const pct = (x: number) => `${Math.round(100 * x)}%`;
+  if (share < SMELL_SHARE_HARD[0] || share > SMELL_SHARE_HARD[1]) bad('plan', `${smellTotal} smell-kind slots overall (${(100 * share).toFixed(1)}%), need ${pct(SMELL_SHARE_HARD[0])}-${pct(SMELL_SHARE_HARD[1])}`);
+  else if (share < SMELL_SHARE_TARGET[0] || share > SMELL_SHARE_TARGET[1]) warnings.push(`${smellTotal} smell-kind slots overall (${(100 * share).toFixed(1)}%); the target is ${pct(SMELL_SHARE_TARGET[0])}-${pct(SMELL_SHARE_TARGET[1])}`);
+}
+// Topic totals per level are exact (A9); cells vary within CELL_TOPIC_TOLERANCE.
+for (const level of LEVEL_LIST) {
+  for (const t of TOPICS) {
+    const got = slots.filter((s) => s.level === level && s.topic === t).length;
+    if (got !== PLAN_TOPIC_TOTALS[level][t]) bad('plan', `${level} topic ${t}: ${got} slots across languages, recipe says ${PLAN_TOPIC_TOTALS[level][t]}`);
+  }
+}
 
 const domainTotals = count(slots, (s) => s.domain);
 for (const d of PLAN_DOMAINS) {
@@ -408,6 +464,83 @@ for (const c of CATALOG_COVERAGE) {
   if (!byBug && !bySmell) bad('plan', `catalog item \`${c.item}\` is not covered by any slot`);
 }
 
+// ---- 4. A9 overlays: clean styles, formats, paths, waves, variants, mechanisms ---------------------------
+
+const nitsTotal = slots.filter((s) => styleOf(s) === 'nits').length;
+if (nitsTotal < NITS_RANGE[0] || nitsTotal > NITS_RANGE[1]) bad('plan', `${nitsTotal} approve-with-nits slots, need ${NITS_RANGE.join('-')}`);
+{
+  const nitsLengths = new Set(slots.filter((s) => styleOf(s) === 'nits').map((s) => s.length));
+  if (nitsTotal && nitsLengths.size < 2) bad('plan', 'approve-with-nits slots all share one length bucket; length would predict the style');
+}
+for (const lang of LANGS) {
+  const mf = slots.filter((s) => s.lang === lang && formatOf(s) === 'multi-file' && s.kind !== 'smell').length;
+  if (mf < MIN_NON_SMELL_MULTI_FILE_PER_LANG) bad(lang, `${mf} multi-file bug or clean slot(s), need at least ${MIN_NON_SMELL_MULTI_FILE_PER_LANG} so format does not predict kind`);
+}
+{
+  const diffKinds = new Set(slots.filter((s) => formatOf(s) === 'diff').map((s) => s.kind));
+  if (diffKinds.size < KINDS.length) bad('plan', `the diff pilot covers only ${[...diffKinds].join(', ')}; it needs every kind`);
+}
+
+const pathTotals = count(slots.filter((s) => s.path), (s) => s.path!);
+const corePathTotals = count(slots.filter((s) => s.path && waveOf(s) === 'core'), (s) => s.path!);
+for (const p of PATHS) {
+  const n = pathTotals.get(p) ?? 0;
+  if (n < MIN_PATH_SLOTS) bad('plan', `path ${p} has ${n} slots, need at least ${MIN_PATH_SLOTS}`);
+  const c = corePathTotals.get(p) ?? 0;
+  if (c < MIN_CORE_PER_PATH) bad('plan', `path ${p} has ${c} core slots, need at least ${MIN_CORE_PER_PATH}`);
+  for (const level of LEVEL_LIST) {
+    const atLevel = slots.filter((s) => s.path === p && s.level === level);
+    if (atLevel.length && !atLevel.some((s) => waveOf(s) === 'core')) bad('plan', `path ${p} has ${level} slots but none in the core wave`);
+  }
+}
+
+const coreTotal = slots.filter((s) => waveOf(s) === 'core').length;
+for (const lang of LANGS) {
+  for (const level of LEVEL_LIST) {
+    const cell = cellOf(lang, level); const core = cell.filter((s) => waveOf(s) === 'core'); const where = `${lang}/${level}`;
+    const want = CORE_PER_CELL[level];
+    if (Math.abs(core.length - want) > CORE_TOLERANCE) bad(where, `${core.length} core slots, need ${want} +/- ${CORE_TOLERANCE}`);
+    for (const k of KINDS) {
+      const got = core.filter((s) => s.kind === k).length; const share = (cell.filter((s) => s.kind === k).length * core.length) / cell.length;
+      if (Math.abs(got - share) > CORE_KIND_TOLERANCE) bad(where, `core has ${got} ${k} slots, its share of the cell is ${share.toFixed(1)} (max deviation ${CORE_KIND_TOLERANCE})`);
+    }
+    const coreTraps = core.filter((s) => s.trap).length;
+    if (coreTraps < MIN_CORE_TRAPS_PER_CELL) bad(where, `core has ${coreTraps} trap(s), need at least ${MIN_CORE_TRAPS_PER_CELL}`);
+    for (const s of cell) if (formatOf(s) === 'diff' && waveOf(s) !== 'core') bad(s.id, 'the diff pilot slots are core (they are built first)');
+  }
+}
+
+const byIdAll = new Map(slots.map((s) => [s.id, s]));
+const variantCount = new Map<string, number>();
+let variantPairs = 0;
+for (const s of slots) {
+  if (s.variant_of === undefined) continue;
+  const c = byIdAll.get(s.variant_of);
+  if (waveOf(s) !== 'later') { bad(s.id, 'variant_of is only for later-wave slots'); continue; }
+  if (!c) { bad(s.id, `variant_of \`${s.variant_of}\` is not a slot`); continue; }
+  if (waveOf(c) !== 'core') bad(s.id, `variant_of ${c.id} is not a core slot`);
+  if (c.kind !== s.kind) bad(s.id, `variant_of ${c.id} is a ${c.kind} slot; a sibling keeps the kind (${s.kind})`);
+  const sameConcept = c.primary.some((p) => s.primary.includes(p)) || (!!s.mechanism && s.mechanism === c.mechanism);
+  if (!sameConcept) bad(s.id, `variant_of ${c.id} shares no primary or mechanism; a sibling re-tests the same concept`);
+  if (c.lang === s.lang && c.domain === s.domain) bad(s.id, `variant_of ${c.id} has the same language and domain; change one`);
+  variantCount.set(c.id, (variantCount.get(c.id) ?? 0) + 1);
+  variantPairs++;
+}
+for (const [id, n] of variantCount) if (n > MAX_VARIANTS_PER_CORE) bad(id, `${n} later slots are variant_of this core slot (max ${MAX_VARIANTS_PER_CORE})`);
+if (variantPairs < MIN_VARIANT_PAIRS) bad('plan', `${variantPairs} variant_of pairs, need at least ${MIN_VARIANT_PAIRS}`);
+
+// Template cap: a declared mechanism, or a known template the brief matches, at most MAX_MECHANISM_PER_LANG per language.
+const mechanismOf = (s: Slot): string | undefined =>
+  s.mechanism ?? MECHANISM_PATTERNS.find((m) => (!m.kinds || m.kinds.includes(s.kind)) && m.pattern.test(s.brief))?.mechanism;
+for (const lang of LANGS) {
+  const groups = new Map<string, string[]>();
+  for (const s of slots.filter((x) => x.lang === lang)) {
+    const m = mechanismOf(s); if (!m) continue;
+    groups.set(m, [...(groups.get(m) ?? []), s.id]);
+  }
+  for (const [m, ids] of groups) if (ids.length > MAX_MECHANISM_PER_LANG) bad(lang, `mechanism ${m} is used by ${ids.length} slots: ${ids.join(', ')} (max ${MAX_MECHANISM_PER_LANG})`);
+}
+
 // ---- 5. report ------------------------------------------------------------------------------------------
 
 const TOPIC_SHORT: Record<Topic, string> = {
@@ -463,6 +596,12 @@ lines.push(
   `questions ${tot((s) => s.questions)}; open-ended ${tot((s) => !!s.open_ended)}; ` +
   `bug classes used ${bugTotals.size}/${Object.keys(BUG_CLASSES).length}; catalog items covered ${CATALOG_COVERAGE.length - violations.filter((v) => v.includes('catalog item')).length}/${CATALOG_COVERAGE.length}`,
 );
+lines.push(
+  `A9: clean styles ${CLEAN_STYLES.map((c) => `${c} ${tot((s) => styleOf(s) === c)}`).join(', ')}; ` +
+  `formats ${FORMATS.map((f) => `${f} ${tot((s) => formatOf(s) === f)}`).join(', ')}; ` +
+  `core ${coreTotal}; variant_of pairs ${variantPairs}`,
+);
+lines.push(`paths (all/core): ${PATHS.map((p) => `${p} ${pathTotals.get(p) ?? 0}/${corePathTotals.get(p) ?? 0}`).join(', ')}, none ${tot((s) => !s.path)}`);
 console.log(lines.join('\n'));
 
 for (const w of warnings) console.log(`warning: ${w}`);

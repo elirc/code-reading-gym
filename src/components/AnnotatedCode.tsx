@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { SEVERITY_LABEL, SEVERITY_TONE, TAB_SIZE } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
+import type { FlagRecord } from '../progress/types';
 import type { Lang, ReviewComment } from '../types';
 import { copySourceLines, LineContent, useWrap } from './CodeView';
 import { Html, Pill, Switch } from './ui';
@@ -14,7 +15,8 @@ const MIN_GAP = 3;
 export type ReviewItem =
   | { type: 'line'; n: number }
   | { type: 'gap'; from: number; to: number }
-  | { type: 'thread'; comment: ReviewComment; index: number };
+  | { type: 'thread'; comment: ReviewComment; index: number }
+  | { type: 'mine'; flag: FlagRecord; index: number };
 
 /** Comments in reading order: by last referenced line, then by first. */
 export function sortComments(review: ReviewComment[]): ReviewComment[] {
@@ -62,9 +64,11 @@ export function visibleLines(review: ReviewComment[], total: number): Set<number
  * Interleaves code lines, collapsed gaps and thread cards (each directly under its last line).
  * `expanded` holds the first line of every gap the learner has opened.
  */
-export function buildReviewItems(review: ReviewComment[], total: number, commentsOnly: boolean, expanded: ReadonlySet<number> = new Set()): ReviewItem[] {
+export function buildReviewItems(review: ReviewComment[], total: number, commentsOnly: boolean, expanded: ReadonlySet<number> = new Set(), mine: FlagRecord[] = []): ReviewItem[] {
   const sorted = sortComments(review);
-  const keep = commentsOnly ? visibleLines(sorted, total) : null;
+  // The learner's own comments keep their lines visible too, so "Comments only" shows both reviews.
+  const mineAsComments: ReviewComment[] = mine.map((f) => ({ start: f.start, end: f.end, severity: 'nit', html: '' }));
+  const keep = commentsOnly ? visibleLines([...sorted, ...mineAsComments], total) : null;
   const gapOf = new Map<number, number>(); // line → first line of the gap it belongs to
   if (keep) {
     let start = 0;
@@ -93,6 +97,9 @@ export function buildReviewItems(review: ReviewComment[], total: number, comment
     sorted.forEach((comment, index) => {
       if (Math.min(comment.end, total) === n) items.push({ type: 'thread', comment, index });
     });
+    mine.forEach((flag, index) => {
+      if (Math.min(flag.end, total) === n) items.push({ type: 'mine', flag, index });
+    });
   }
   closeGap(total);
   return items;
@@ -112,7 +119,26 @@ export function narrowestCover(sorted: ReviewComment[], total: number): (number 
   return cover;
 }
 
-export function AnnotatedCode({ html, source, lang, review }: { html: string[]; source: string; lang: Lang; review: ReviewComment[] }) {
+export function AnnotatedCode({
+  html,
+  source,
+  lang,
+  review,
+  mine = [],
+  noticeFirst,
+  files,
+}: {
+  html: string[];
+  source: string;
+  lang: Lang;
+  review: ReviewComment[];
+  /** The learner's own comments, shown as "You" threads next to the expert's. */
+  mine?: FlagRecord[];
+  /** Lines the expert reads first: marked "Start here". */
+  noticeFirst?: [number, number];
+  /** Multi-file exercises: a header row before each file's first line. */
+  files?: { name: string; start: number; end: number }[];
+}) {
   const sourceLines = useMemo(() => source.split('\n'), [source]);
   const prefs = usePrefs();
   const wrap = useWrap();
@@ -122,7 +148,8 @@ export function AnnotatedCode({ html, source, lang, review }: { html: string[]; 
   const tabSize = TAB_SIZE[lang];
   const total = html.length;
   const sorted = useMemo(() => sortComments(review), [review]);
-  const items = useMemo(() => buildReviewItems(sorted, total, commentsOnly, expanded), [sorted, total, commentsOnly, expanded]);
+  const items = useMemo(() => buildReviewItems(sorted, total, commentsOnly, expanded, mine), [sorted, total, commentsOnly, expanded, mine]);
+  const fileAt = useMemo(() => new Map((files ?? []).map((f) => [f.start, f.name])), [files]);
   const cover = useMemo(() => narrowestCover(sorted, total), [sorted, total]);
   const activeComment = active === null ? undefined : sorted[active];
 
@@ -132,6 +159,7 @@ export function AnnotatedCode({ html, source, lang, review }: { html: string[]; 
         <p className="review-count">
           <span className="review-caption">Annotated copy</span>
           {sorted.length} review {sorted.length === 1 ? 'comment' : 'comments'}
+          {mine.length > 0 && `, ${mine.length} of yours`}
         </p>
         <Switch
           checked={commentsOnly}
@@ -161,15 +189,45 @@ export function AnnotatedCode({ html, source, lang, review }: { html: string[]; 
                 </div>
               );
             }
+            if (item.type === 'mine') {
+              const { flag, index } = item;
+              const where = flag.start === flag.end ? `Line ${flag.start}` : `Lines ${flag.start}–${flag.end}`;
+              return (
+                <div key={`m-${index}`} className="thread-slot">
+                  <article className="thread thread-mine" aria-label={`Your ${SEVERITY_LABEL[flag.severity].toLowerCase()} comment, ${where.toLowerCase()}`}>
+                    <header className="thread-head">
+                      <Pill tone="blue">You</Pill>
+                      <Pill tone={SEVERITY_TONE[flag.severity]}>{SEVERITY_LABEL[flag.severity]}</Pill>
+                      <span className="thread-range-static">{where}</span>
+                    </header>
+                    <div className="thread-body">{flag.text || <em>No text, just the flag.</em>}</div>
+                  </article>
+                </div>
+              );
+            }
             if (item.type === 'line') {
               const idx = cover[item.n];
               const c = idx === undefined ? undefined : sorted[idx];
               const inActive = activeComment !== undefined && item.n >= activeComment.start && item.n <= activeComment.end;
               const tone = inActive && activeComment ? SEVERITY_TONE[activeComment.severity] : c ? SEVERITY_TONE[c.severity] : null;
+              const start = noticeFirst !== undefined && item.n >= noticeFirst[0] && item.n <= noticeFirst[1];
+              const file = fileAt.get(item.n);
               return (
-                <div key={`l-${item.n}`} className={`cl${tone ? ` is-tint mark-${tone}` : ''}${inActive ? ' is-active' : ''}`} data-line={item.n}>
-                  <span className="ln">{item.n}</span>
-                  <LineContent html={html[item.n - 1] ?? ''} tabSize={tabSize} />
+                <div key={`l-${item.n}`} className="cl-wrap">
+                  {file && (
+                    <div className="code-file" role="presentation">
+                      {file}
+                    </div>
+                  )}
+                  {start && item.n === noticeFirst![0] && (
+                    <div className="code-start" role="note">
+                      Start here: the expert reads {noticeFirst![0] === noticeFirst![1] ? `line ${noticeFirst![0]}` : `lines ${noticeFirst![0]}–${noticeFirst![1]}`} first.
+                    </div>
+                  )}
+                  <div className={`cl${tone ? ` is-tint mark-${tone}` : ''}${inActive ? ' is-active' : ''}${start ? ' is-start' : ''}`} data-line={item.n}>
+                    <span className="ln">{item.n}</span>
+                    <LineContent html={html[item.n - 1] ?? ''} tabSize={tabSize} />
+                  </div>
                 </div>
               );
             }

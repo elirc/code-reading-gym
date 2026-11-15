@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { bundledThemes } from 'shiki';
 import type { IndexFile, Snippet } from '../../src/types.ts';
 import { compileAll } from '../compile.ts';
+import { firstListItem } from '../validate.ts';
 import { AA, assertContrast, contrast, nudge, passes } from '../lib/contrast.ts';
 import { type CodeHighlighter, SHIKI_THEMES, createCodeHighlighter, loadCodeTheme } from '../lib/highlight.ts';
 import { IMPROVED_MARKER, renderBlock, renderInline } from '../lib/markdown.ts';
@@ -231,7 +232,15 @@ describe('compileAll on the gold snippet', () => {
       estMinutes: 6, hasQuestions: true, domain: 'shipping', kind: 'smell', topic: 'refactoring',
       tags: ['flag-argument', 'repeated-switches', 'magic-literals', 'primitive-obsession'],
       headline: 'Two flag arguments hide six pricing rules',
+      smells: ['Flag Argument', 'Repeated Switches', 'Magic Literals'],
+      findings: 6, primary: 0,
+      keyIdea: 'Boolean parameters are a smell at the call site first: if the call reads <code>f(x, True, False)</code>, reach for an enum or keyword-only arguments.',
     }]);
+  });
+
+  test('keyIdea: the first Takeaways bullet as inline HTML, on the snippet and its index entry', () => {
+    expect(snippet.keyIdea).toBe('Boolean parameters are a smell at the call site first: if the call reads <code>f(x, True, False)</code>, reach for an enum or keyword-only arguments.');
+    expect(index.snippets[0]!.keyIdea).toBe(snippet.keyIdea);
   });
 
   test('stale snippet files are removed', () => {
@@ -264,11 +273,11 @@ describe('compileAll on the gold snippet', () => {
   });
 
   test('write-up: fixed sections, improved code replaced by the marker', () => {
-    expect(snippet.writeup.map((w) => w.section)).toEqual(['Verdict', 'What to notice', 'Why it matters', 'Improved version', 'Takeaways', 'Go deeper']);
-    expect(snippet.writeup[3]!.html).toContain(IMPROVED_MARKER);
-    expect(snippet.writeup[3]!.html).not.toContain('<pre');
-    expect(snippet.writeup[4]!.html).toMatch(/^<ul>/);
-    expect(snippet.writeup[5]!.html).toContain('<em>Refactoring</em>');
+    expect(snippet.writeup.map((w) => w.section)).toEqual(['What to notice', 'Why it matters', 'Improved version', 'Takeaways', 'Go deeper']);
+    expect(snippet.writeup[2]!.html).toContain(IMPROVED_MARKER);
+    expect(snippet.writeup[2]!.html).not.toContain('<pre');
+    expect(snippet.writeup[3]!.html).toMatch(/^<ul>/);
+    expect(snippet.writeup[4]!.html).toContain('<em>Refactoring</em>');
   });
 
   test('improved + diff', () => {
@@ -327,8 +336,8 @@ describe('compileAll on a mixed library', () => {
     const bug = result.snippets.find((s) => s.id === 'ts-mid-003')!;
     expect(bug.bugClass).toBe('off-by-one');
     expect(bug.diff!.filter((d) => d.t === '+')).toHaveLength(1);
-    expect(bug.writeup[3]).toMatchObject({ section: 'Fixed version' });
-    expect(bug.writeup[3]!.html).toContain(IMPROVED_MARKER);
+    expect(bug.writeup[2]).toMatchObject({ section: 'Fixed version' });
+    expect(bug.writeup[2]!.html).toContain(IMPROVED_MARKER);
   });
 
   test('a snippet that cannot be compiled fails the build and nothing is written', async () => {
@@ -337,6 +346,35 @@ describe('compileAll on a mixed library', () => {
     const result = await compileAll({ root, hl, gate: false });
     expect(result.errors).toHaveLength(1);
     expect(existsSync(join(root, 'public/data/index.json'))).toBe(false);
+  });
+});
+
+describe('keyIdea (A11)', () => {
+  test('firstListItem takes the first bullet of the first list, continuation lines included', () => {
+    expect(firstListItem('- One idea.\n- Two.\n')).toBe('One idea.');
+    expect(firstListItem('1. First, *really*.\n2. Second.\n')).toBe('First, *really*.');
+    expect(firstListItem('- A sentence that\n  wraps onto a second line.\n- Next.\n')).toBe('A sentence that\nwraps onto a second line.');
+    expect(firstListItem('Just prose, no list.\n')).toBeNull();
+    expect(firstListItem('')).toBeNull();
+  });
+
+  test('the key idea is sanitized: raw HTML stays literal text, inline code renders', async () => {
+    const root = goldRoot((md) => sub(md, /^- Boolean parameters .*$/m, '- Read `flag` at the <script>alert(1)</script> call site.'));
+    roots.push(root);
+    const result = await compileAll({ root, hl, gate: false, write: false });
+    expect(result.errors).toEqual([]);
+    const s = result.snippets[0]!;
+    expect(s.keyIdea).toBe('Read <code>flag</code> at the &#x3C;script>alert(1)&#x3C;/script> call site.');
+    expect(result.index.snippets[0]!.keyIdea).toBe(s.keyIdea);
+  });
+
+  test('no Takeaways list means no keyIdea field', async () => {
+    const root = goldRoot((md) => sub(md, /### Takeaways\n(?:- .*\n)+/, '### Takeaways\nPlain prose instead of bullets.\n'));
+    roots.push(root);
+    const result = await compileAll({ root, hl, gate: false, write: false });
+    expect(result.errors).toEqual([]);
+    expect(result.snippets[0]!.keyIdea).toBeUndefined();
+    expect('keyIdea' in result.index.snippets[0]!).toBe(false);
   });
 });
 

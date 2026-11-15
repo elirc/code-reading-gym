@@ -13,6 +13,10 @@ bug_class: null
 domain: geolocation
 context: Dropdown under the address search box in a delivery app. The parent owns the input and passes its debounced value; `searchPlaces` calls the geocoding service.
 est_minutes: 5
+clean_style: trap
+resembles: [async-ordering]
+notice_first: L14-17
+false_alarm: A blocking comment that the effect races because responses can arrive out of order, asking for an `AbortController`. It is wrong here. Each run's own `ignore` flag already stops a late response from reaching state, so aborting would only save bandwidth, which the review raises as a non-blocking question.
 ---
 
 ## Code
@@ -62,40 +66,39 @@ export function PlaceSuggestions({ debouncedQuery, onSelect }: Props) {
 
 ## Questions
 
-### Q1 mcq
-A response can arrive when the term it was requested for is no longer the current one. In which of these cases does the component write it to state?
-- [ ] When a slow response for an earlier term arrives after the response for a later term
-- [ ] When it arrives after the component has unmounted
-- [ ] When the box was cleared in between: the early return on line 13 registers no cleanup, so nothing invalidates the request
-- [x] In none of these cases
-> Every request gets its own `ignore` variable (line 14), and React runs the cleanup on lines 22 to 24 before the next effect run and on unmount. By the time a late response arrives, its own flag is already `true`, so lines 17 and 20 do nothing. The early return on line 13 changes none of this: the cleanup that matters belongs to the earlier run that started the request, and React still calls it. The request itself is not cancelled, which costs bandwidth but never writes outdated data.
+### Q1 multi
+Responses do not always arrive in the order they were requested, or while the component is still mounted. Select every case in which the component writes the arriving response to state.
+- [ ] A slow response for an earlier term arrives after the response for a later term
+  why: This is the classic stale-response race, which the per-run flag exists to stop.
+- [ ] A response arrives after the component has unmounted
+  why: State after unmount is the other classic worry, but React runs the cleanup on unmount too.
+- [ ] A response arrives after the box was cleared and before anything new was typed
+  why: The early return registers no cleanup, so the request looks unguarded; the earlier run's cleanup still ran.
+- [x] The current term's response arrives after an earlier term's response
+  why: Its own run's flag is still false, so its response is written whenever it arrives.
+> Every request gets its own `ignore` variable (line 14), and React runs the cleanup on lines 22 to 24 before the next effect run and on unmount. By the time a late response for an old term arrives, its own flag is already `true`, so lines 17 and 20 do nothing; that covers the first three cases. Clearing the box is no exception: the run for the empty box returns early on line 13 and registers no cleanup, but the cleanup that matters belongs to the earlier run that started the request, and React still calls it. Only the request for the current term still has `ignore` set to `false`, so its response is written whenever it arrives. The abandoned requests are not cancelled, which costs bandwidth but never writes outdated data.
 
 ### Q2 mcq
 The component mounts with `"spr"`, and `debouncedQuery` changes to `"spri"` while that request is still pending. The `"spri"` response arrives first, then the `"spr"` response. Both contain places. What does the list show at the end?
-- [ ] The `"spr"` places, because the last response to arrive wins
+- [ ] The `"spr"` places
+  why: Assumes the last response to arrive wins, which is what happens without a flag.
 - [x] The `"spri"` places
-- [ ] Nothing: the `"spr"` response replaces the stored result, and line 27 hides a result stored for another term
-- [ ] Nothing: the cleanup invalidates both requests
-> When `term` changed, React ran the `"spr"` cleanup, which set that run's `ignore` to `true`. The `"spri"` run created a new `ignore` that is still `false`, so only its response reaches `setResult`. Arrival order does not matter: swap the two arrivals and the list ends up the same.
-
-### Q3 short
-The component has just mounted with `"be"`, and that request is still in flight when the user clears the box and then types `"spri"`. The effect run for the empty box returned on line 13 without a cleanup function. The `"be"` response now arrives, before the `"spri"` one. What happens to it, and what is rendered at that moment?
-answer: It is discarded, and nothing is rendered. The cleanup that flips `ignore` belongs to the `"be"` run, and React called it when the term changed to the empty string, so line 17 does not call `setResult`. No response has been applied since mount, so `result` is still `null` and the component renders nothing until the `"spri"` response arrives.
-> A cleanup is registered by the run that started the work, and React calls it when that run is replaced. The run that replaces it does not need to return anything for that to happen. Line 13 returns no cleanup only because that run started nothing to clean up.
+  why: Only the current run's flag is still false when its response lands.
+- [ ] Nothing
+  why: Supposes the late `"spr"` response is stored and then hidden by the term check.
+- [ ] The `"spri"` places, then the `"spr"` places
+  why: Pictures both responses rendering in turn, as if nothing guarded the late one.
+> When `term` changed, React ran the `"spr"` cleanup, which set that run's `ignore` to `true`. The `"spri"` run created a new `ignore` that is still `false`, so only its response reaches `setResult`. The late `"spr"` response is never stored, so it neither replaces the list nor blanks it through the term check on line 27. Arrival order does not matter: swap the two arrivals and the list ends up the same.
 
 ## Review
 
 - L14-24 | praise | `ignore` is declared inside the effect, so each request closes over its own flag, and the cleanup flips exactly that one. At any moment at most one request can still write to state, and it is the one for the current `term`. This is what makes out-of-order responses and responses after unmount harmless here.
 - L15 | question | The request is discarded but not cancelled, so an outdated lookup still runs to completion and counts against the geocoding quota. Does `searchPlaces` accept an `AbortSignal`? If it does, pass one and call `abort()` in the cleanup, keeping the flag. Not blocking: the prop arrives debounced, so overlap is rare, and no outdated response can be written either way.
-- L19-21 | praise | The failure path checks the same flag as the success path. Without that, a late rejection from an abandoned request would wipe the suggestions that belong to the current term.
-- L19-21 | question | A failed lookup looks the same as a lookup with no matches. That seems right for a suggestions list, since the user can keep typing the address by hand, but is the failure logged or counted inside `placesClient`? If not, this is the only place that sees it.
-- L27 | praise | The result is stored with the term it was fetched for and shown only while that term is still the current one. Places for text the user has changed or cleared are never offered, and clearing the box needs no synchronous `setResult(null)` in the effect, so it costs one render, not two.
+- L19-21 | praise | The failure path checks the same flag as the success path. Without that, a late rejection from an abandoned request would wipe the suggestions that belong to the current term. A failed lookup then looks the same as no matches, which suits a suggestions list; just confirm the failure is logged inside `placesClient`, because otherwise nothing records it.
+- L27 | praise | The result is stored with the term it was fetched for and shown only while that term is still the current one. Places for text the user has changed or cleared are never offered, and clearing the box needs no synchronous `setResult(null)` in the effect, so it costs one render, not two. The price is that the list goes blank while the next term loads instead of showing the previous term's places, which is the right trade for an address picker.
 - L30-38 | question | Real buttons make the list reachable by Tab, which is a fair baseline. Nothing announces to a screen-reader user that suggestions appeared, though, and there is no arrow-key navigation from the input. Is the combobox wiring (`role="combobox"`, `aria-controls`, `aria-expanded`) planned on the parent's input, or should it be tracked as a follow-up?
 
 ## Write-up
-
-### Verdict
-This component fetches place suggestions for a search term and never cancels a request, which looks like the classic stale-response race. It is not one: every response is checked against a flag that belongs to its own effect run, so only the current term's response can reach state.
 
 ### What to notice
 A fetch in an effect with no `AbortController` invites the comment "race condition". Trace one question first: between the response arriving and the state write, what knows that this request is outdated?

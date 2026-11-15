@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { createClock, observeRecord, type Clock } from './clock';
 import { createProgressStores, type ProgressStores } from './index';
 import { changedIds, mergeProgress, mergeRecord, sameRecord } from './merge';
-import { emptyMap, isAnswered, type AnswerRecord, type ProgressMap, type SnippetProgress, type SyncStatus } from './types';
+import { emptyMap, isAnswered, isFresh, liveFlags, type AnswerRecord, type CallKind, type CheckMark, type Confidence, type FlagRecord, type FlagSeverity, type ProgressMap, type SnippetProgress, type SyncStatus } from './types';
 
 let stores: ProgressStores | null = null;
 let map: ProgressMap = emptyMap();
@@ -202,11 +202,115 @@ function mutate(id: string, change: (prev: SnippetProgress | undefined, now: str
   persist(id, next);
 }
 
-const base = (prev: SnippetProgress | undefined, now: string): SnippetProgress => ({ ...(prev ?? { status: 'opened' as const }), updatedAt: now });
+/** The record a change builds on. A reset tombstone is built on as if it were absent, keeping its epoch. */
+const base = (prev: SnippetProgress | undefined, now: string): SnippetProgress => {
+  if (!prev || prev.reset) return { status: 'opened', updatedAt: now, ...(prev?.epoch ? { epoch: prev.epoch } : {}) };
+  return { ...prev, updatedAt: now };
+};
 
 /** Creates the "opened" record on a first visit. Opening an existing record writes nothing. */
 export function ensureOpened(id: string): void {
-  mutate(id, (prev, now) => (prev ? null : { status: 'opened', updatedAt: now }));
+  mutate(id, (prev, now) => (!isFresh(prev) ? null : base(prev, now)));
+}
+
+/** The learner's verdict before reveal. Changeable until the reveal makes it final. */
+export function setCall(id: string, kind: CallKind, confidence: Confidence | undefined, opts: { helped?: boolean; primed?: boolean; seconds?: number } = {}): void {
+  mutate(id, (prev, now) => {
+    if (prev?.status === 'revealed' && !prev.reset) return null;
+    const call = {
+      kind,
+      at: now,
+      ...(confidence ? { confidence } : {}),
+      ...(opts.helped ? { helped: true as const } : {}),
+      ...(opts.primed ? { primed: true as const } : {}),
+      ...(opts.seconds !== undefined ? { seconds: Math.max(0, Math.round(opts.seconds)) } : {}),
+    };
+    return { ...base(prev, now), call };
+  });
+}
+
+/** Adds or edits one of the learner's own review comments. */
+export function saveFlag(id: string, key: string, flag: { start: number; end: number; severity: FlagSeverity; text: string }): void {
+  mutate(id, (prev, now) => {
+    if (prev?.status === 'revealed' && !prev.reset) return null;
+    const record: FlagRecord = { ...flag, at: now };
+    return { ...base(prev, now), flags: { ...prev?.flags, [key]: record } };
+  });
+}
+
+/** Moves one of the learner's comments up one place in their ranking; every live comment gets a rank. */
+export function moveFlagUp(id: string, key: string): void {
+  mutate(id, (prev, now) => {
+    if (!prev?.flags || prev.status === 'revealed') return null;
+    const order = liveFlags(prev).map(([k]) => k);
+    const i = order.indexOf(key);
+    if (i <= 0) return null;
+    [order[i - 1], order[i]] = [order[i]!, order[i - 1]!];
+    const flags = { ...prev.flags };
+    order.forEach((k, rank) => (flags[k] = { ...flags[k]!, rank, at: now }));
+    return { ...base(prev, now), flags };
+  });
+}
+
+export function removeFlag(id: string, key: string): void {
+  mutate(id, (prev, now) => {
+    if (!prev?.flags?.[key] || prev.flags[key]!.cleared || prev.status === 'revealed') return null;
+    return { ...base(prev, now), flags: { ...prev.flags, [key]: { start: 1, end: 1, severity: 'nit', text: '', cleared: true, at: now } } };
+  });
+}
+
+/** After reveal: whether the learner's own review caught expert comment `index`. */
+export function setCheck(id: string, index: number, mark: CheckMark): void {
+  mutate(id, (prev, now) => {
+    if (!prev || prev.status !== 'revealed' || prev.checks?.[String(index)]?.mark === mark) return null;
+    return { ...prev, updatedAt: now, checks: { ...prev.checks, [String(index)]: { mark, at: now } } };
+  });
+}
+
+/** A second pass over a revealed snippet: did the learner find the main finding again? */
+export function recordRecall(id: string, hit: boolean): void {
+  mutate(id, (prev, now) => {
+    if (!prev || prev.reset || prev.status !== 'revealed') return null;
+    return { ...prev, updatedAt: now, recall: { hit, at: now, n: (prev.recall?.n ?? 0) + 1 } };
+  });
+}
+
+/** Records the learner's ticks against a short answer's key points; the self-grade follows from them. */
+export function gradeShort(id: string, qid: string, points: number[], total: number): void {
+  mutate(id, (prev, now) => {
+    const a = prev?.answers?.[qid];
+    if (!prev || prev.status !== 'revealed' || !isAnswered(a)) return null;
+    const sorted = [...new Set(points)].sort((x, y) => x - y);
+    return { ...prev, updatedAt: now, answers: { ...prev.answers, [qid]: { value: a.value, correct: total > 0 && sorted.length === total, points: sorted, final: true, at: now } } };
+  });
+}
+
+/**
+ * Reset: every record becomes a tombstone in a new epoch, which replaces older copies on every
+ * device it reaches. Returns how many records were reset.
+ */
+export function resetAllProgress(): number {
+  const ids = Object.keys(map).filter((id) => !isFresh(map[id]));
+  if (ids.length === 0) return 0;
+  const now = clock.stamp();
+  clock.commit();
+  const epoch = Math.max(0, ...Object.values(map).map((p) => p.epoch ?? 0)) + 1;
+  const next = emptyMap();
+  Object.assign(next, map);
+  const written = emptyMap();
+  for (const id of Object.keys(map)) {
+    const tomb: SnippetProgress = { status: 'opened', updatedAt: now, epoch, reset: true };
+    next[id] = tomb;
+    written[id] = tomb;
+  }
+  map = next;
+  emit();
+  const s = stores;
+  if (s) {
+    void saveLocalMany(s, written);
+    if (remoteRead) for (const id of Object.keys(written)) void s.remote?.save(id, written[id]!).catch(() => undefined);
+  }
+  return ids.length;
 }
 
 export function setBookmark(id: string, bookmarked: boolean): void {
@@ -240,7 +344,12 @@ export function revealSnippet(id: string, answers: Record<string, { value: unkno
     for (const [qid, a] of Object.entries(answers)) {
       merged[qid] = a.correct === undefined ? { value: a.value, final: true, at: now } : { value: a.value, correct: a.correct, final: true, at: now };
     }
-    return { ...base(prev, now), status: 'revealed', ...(Object.keys(merged).length > 0 ? { answers: merged } : {}) };
+    const b = base(prev, now);
+    // The call and the learner's own comments become part of the reveal too: no later edit made on a
+    // device that had not seen the reveal can change what was committed before it.
+    const call = b.call ? { ...b.call, final: true as const, at: now } : { kind: 'skip' as const, final: true as const, at: now };
+    const flags = b.flags ? Object.fromEntries(Object.entries(b.flags).map(([k, f]) => [k, f.cleared ? f : { ...f, final: true as const, at: now }])) : undefined;
+    return { ...b, status: 'revealed', call, ...(flags ? { flags } : {}), revealedAt: b.revealedAt ?? now, ...(Object.keys(merged).length > 0 ? { answers: merged } : {}) };
   });
 }
 
@@ -287,6 +396,18 @@ export function importProgress(incoming: ProgressMap): number {
 export function getProgress(): ProgressMap {
   return map;
 }
+
+/** Progress as the UI sees it: reset tombstones count as absent. */
+let visibleSource: ProgressMap | null = null;
+let visible: ProgressMap = emptyMap();
+export function getVisibleProgress(): ProgressMap {
+  if (visibleSource !== map) {
+    visibleSource = map;
+    visible = emptyMap();
+    for (const id of Object.keys(map)) if (!map[id]!.reset) visible[id] = map[id]!;
+  }
+  return visible;
+}
 export function isProgressLoaded(): boolean {
   return loaded;
 }
@@ -296,7 +417,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useProgress(): ProgressMap {
-  return useSyncExternalStore(subscribe, getProgress, getProgress);
+  return useSyncExternalStore(subscribe, getVisibleProgress, getVisibleProgress);
 }
 export function useProgressLoaded(): boolean {
   return useSyncExternalStore(subscribe, isProgressLoaded, isProgressLoaded);

@@ -152,11 +152,14 @@ export interface CodeViewProps {
   /** Lines chosen for the active line question. */
   selected?: number[];
   onToggleLine?: (line: number, extendRange: boolean) => void;
+  /** Multi-file exercises: a header row before each file's first line. */
+  files?: { name: string; start: number; end: number }[];
 }
 
 export const CODE_REGION_ID = 'code-region';
 
-export function CodeView({ html, source, lang, title, selecting = false, selected, onToggleLine }: CodeViewProps) {
+export function CodeView({ html, source, lang, title, selecting = false, selected, onToggleLine, files }: CodeViewProps) {
+  const fileAt = useMemo(() => new Map((files ?? []).map((f) => [f.start, f])), [files]);
   const prefs = usePrefs();
   const wrap = useWrap();
   const [highlighted, setHighlighted] = useState<ReadonlySet<number>>(() => new Set());
@@ -312,7 +315,16 @@ export function CodeView({ html, source, lang, title, selecting = false, selecte
               const n = i + 1;
               const isPicked = picked.has(n);
               const isHl = highlighted.has(n);
-              return <Line key={n} n={n} html={line} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} tabStop={n === tabLine} tabSize={tabSize} />;
+              const file = fileAt.get(n);
+              const row = <Line key={n} n={n} html={line} tint={isHl || isPicked} picked={isPicked} pressed={selecting ? isPicked : isHl} tabStop={n === tabLine} tabSize={tabSize} />;
+              if (!file) return row;
+              // Not a [data-line] row, so taps and copies ignore it.
+              return [
+                <div key={`f-${n}`} className="code-file">
+                  {file.name} <span className="code-file-lines">(lines {file.start}–{file.end})</span>
+                </div>,
+                row,
+              ];
             })}
           </div>
         </div>

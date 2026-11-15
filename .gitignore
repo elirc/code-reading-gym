@@ -4,6 +4,9 @@ dist/
 public/data/
 verify/**/original.*
 verify/**/improved.*
+verify/**/base.*
+verify/**/original/
+verify/**/improved/
 verify/**/__pycache__/
 **/.pytest_cache/
 **/.mypy_cache/
@@ -12,3 +15,6 @@ verify/**/__pycache__/
 test-results/
 playwright-report/
 *.log
+
+# Review screenshots: large, regenerate with elihandoff/tools/shots-browser.mjs
+elihandoff/shots/

@@ -13,6 +13,7 @@ bug_class: open-redirect
 domain: auth-sessions
 context: Express 5 route handlers for "Sign in with SSO" in an invoicing app served from https://app.ledgerly.example, mounted behind cookie-parser. The provider is OIDC with PKCE, pending logins and sessions live in Redis, and the SPA links to the login route with the absolute URL of the page the user was on.
 est_minutes: 9
+notice_first: L85
 ---
 
 ## Code
@@ -111,23 +112,32 @@ export async function handleCallback(req: Request, res: Response): Promise<void>
 ### Q1 multi
 `config.appOrigin` is `https://app.ledgerly.example`. A user follows a login link carrying one of these `returnTo` values and signs in successfully. For each value, work out which host the browser ends up on after line 85. Select the values that end on `app.ledgerly.example`.
 - [x] `https://app.ledgerly.example/invoices/42?tab=history`
+  why: An ordinary page of the app; it passes the check and is sent back as it is.
 - [ ] `https://app.ledgerly.example.attacker.example/invoices`
+  why: It starts with the origin text, so it passes the prefix test, but the hostname keeps going.
 - [x] `https://attacker.example/?next=https://app.ledgerly.example/`
+  why: It looks dangerous, but it does not start with the origin, so it falls back to the dashboard.
 - [ ] `https://app.ledgerly.example@attacker.example/invoices`
+  why: It passes the prefix test, and the `@` turns the expected host into a username.
 - [x] `//attacker.example/invoices`
+  why: The textbook protocol-relative attack, yet it fails the prefix test and falls back too.
 > Line 29 asks one thing: do the first 28 characters equal the origin string. The second value continues the hostname past those characters, so the host is `app.ledgerly.example.attacker.example`. The fourth follows them with `@`, which turns everything before it into userinfo and makes `attacker.example` the host. Both of those leave the site. The first is an ordinary page of the app and is sent back as it is. The third and fifth are the shapes people expect to be dangerous, but neither starts with the origin, so both fall back to the dashboard, which is on the app's host.
 
 ### Q2 line
-Which line compares the `returnTo` value with the app's own origin?
+Start from the redirect on line 85. Which line makes the final decision about the URL it sends?
 answer: 29
 > Line 85 is where the redirect is sent and line 36 is where the value enters, but line 29 is the only place the value is judged. It compares characters, and the origin string ends in the middle of the URL's authority, before anything has said the hostname is finished.
 
 ### Q3 mcq
-Suppose line 29 tested `new URL(returnTo).hostname.endsWith('ledgerly.example')` instead, and redirected to `returnTo` whenever that holds. With that version, which value ends on a host other than `app.ledgerly.example`?
+Suppose the check that judges `returnTo` were replaced by `new URL(returnTo).hostname.endsWith('ledgerly.example')`, redirecting to `returnTo` whenever that holds. With that version, which value ends on a host other than `app.ledgerly.example`?
 - [ ] `https://app.ledgerly.example.attacker.example/dashboard`
+  why: Parsing reads the real hostname, which ends with `attacker.example`, so the suffix test rejects it.
 - [x] `https://attacker-ledgerly.example/dashboard`
+  why: A separate registrable name that anyone can buy, and it still ends with the expected text.
 - [ ] `https://app.ledgerly.example@attacker.example/dashboard`
+  why: Parsing treats everything before `@` as userinfo, so the hostname is `attacker.example`.
 - [ ] `https://attacker.example/app.ledgerly.example`
+  why: The expected text is only in the path; the parsed hostname is `attacker.example`.
 > Parsing fixes the first, third and fourth: their hostnames are `app.ledgerly.example.attacker.example`, `attacker.example` and `attacker.example`. But a suffix test on the hostname is the same mistake from the other end. `attacker-ledgerly.example` is a separate registrable name that anyone can buy, and it ends with the expected text. The proposal also ignores scheme and port. Check that the scheme is `http:` or `https:` and compare the whole `origin` for equality.
 
 ## Review
@@ -135,15 +145,12 @@ Suppose line 29 tested `new URL(returnTo).hostname.endsWith('ledgerly.example')`
 - L29 | security | `startsWith(config.appOrigin)` checks characters, not the host. `https://app.ledgerly.example.attacker.example/` and `https://app.ledgerly.example@attacker.example/` both pass and both leave the site; the same host on any other port passes too. Parse the value, require an `http:` or `https:` scheme and an `origin` equal to ours, then redirect to the parsed `href`.
 - L36-38 | design | `returnTo` is stored exactly as received and judged only at line 85. Checking at the sink is the right place for the decision, but it means the pending-login store holds caller-chosen text for ten minutes and the length cap on line 28 applies after storage. Run the same resolver here as well and store its result, keeping the one at the sink.
 - L39 | question | One cookie name for every login attempt: a second tab overwrites the first tab's state and both callbacks then fail. Acceptable for now, or should the cookie name carry a short per-attempt suffix?
-- L21-25 | praise | Constant-time comparison done properly: `timingSafeEqual` throws on buffers of different length, and the length check in front of it prevents that.
+- L21-25 | praise | The length check is what makes `timingSafeEqual` safe to call here: it throws on buffers of different length, and an attacker-chosen `state` of any length now gets a plain 400 instead of a 500. Constant time itself buys little for a single-use state the attacker never sees, so the length check is the part worth copying.
 - L53-66 | praise | The state cookie is cleared on every path, the query state must match it, and `take` consumes the pending login, so a state works once and only in the browser that started the flow. Keeping the PKCE verifier server-side with it is a good touch.
-- L78-81 | nit | The catch discards the error and answers 502 for everything. A replayed or expired code (`invalid_grant`) is a 400 for the user and not a provider outage, and neither case is logged. Log the failure and separate the provider's 4xx answers from timeouts.
+- L78-81 | design | The catch discards the error and answers 502 for everything. A replayed or expired code (`invalid_grant`) is a 400 for the user and not a provider outage, and neither case is logged. Log the failure and separate the provider's 4xx answers from timeouts.
 - L83-84 | praise | A new session ID is minted after authentication, so a pre-login identifier cannot be carried over, and the cookie is `httpOnly`, `secure` and `sameSite: 'lax'`.
 
 ## Write-up
-
-### Verdict
-These are the two handlers of an authorization-code login: one starts the flow, the other verifies state, exchanges the code, creates a session and sends the user back to where they were. The OAuth exchange itself is done well, but the return URL is approved by a string prefix test, so anyone who can get a user to follow a login link chooses the site that user lands on after a real sign-in.
 
 ### What to notice
 Start at the sinks. A redirect is only as safe as the string handed to it, and there are two: line 40 and line 85. Line 40 sends a URL built by the provider client from values the server picked. Line 85 sends `resolveReturnTo(pending.returnTo)`, so trace that backwards: `pending` comes out of the store on line 65, it was written on line 38, and the value came from `req.query.returnTo` on line 36.

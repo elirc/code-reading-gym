@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { IndexFile, Snippet } from '../src/types';
-import { blockFonts, expectNoHorizontalScroll, pageText, REAL_DATA_DIR, spoilersOf, storageText, stripHtml } from './helpers';
+import { blockFonts, expectNoHorizontalScroll, pageText, REAL_DATA_DIR, spoilersOf, storageText, stripHtml, revealNow } from './helpers';
 
 const indexPath = join(REAL_DATA_DIR, 'index.json');
 const present = existsSync(indexPath);
@@ -31,7 +31,7 @@ test.describe('real compiled library', () => {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto('./');
     await expect(page.getByRole('button', { name: 'Next exercise' })).toBeVisible();
-    await expect(page.getByText(new RegExp(`^${index.snippets.length} unread snippets? match`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${index.snippets.length} new snippets? match`))).toBeVisible();
     await page.goto('./#/browse');
     await expect(page.locator('.rows .row').first()).toBeVisible();
     await expect(page.getByText(`${index.snippets.length} of ${index.snippets.length} ${index.snippets.length === 1 ? 'snippet' : 'snippets'}`)).toBeVisible();
@@ -92,8 +92,6 @@ test.describe('real compiled library', () => {
           const first = s.questions[0]!;
           if (first.type === 'mcq' || first.type === 'multi') {
             await panel.locator('.qoption').first().click();
-            await panel.getByRole('button', { name: 'Lock in answer' }).click();
-            await expect(panel.getByText(/Answer locked in/)).toBeVisible();
           }
           await check('questions open', false);
           const text = await pageText(page);
@@ -103,7 +101,7 @@ test.describe('real compiled library', () => {
         await expectNoHorizontalScroll(page, `${m.id} before reveal`);
 
         // ---- reveal
-        await page.getByRole('button', { name: 'Reveal review' }).click();
+        await revealNow(page);
         const verdict = page.getByRole('region', { name: 'Verdict' });
         await expect(verdict.getByRole('heading', { name: s.headline })).toBeVisible();
         const annotated = page.getByRole('region', { name: /Annotated copy/ });

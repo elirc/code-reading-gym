@@ -1,0 +1,168 @@
+/* Round 2, workstream C ("concepts"): the glossary as collapsed concept rows with state words.
+   Existing tokens only; imported by src/screens/Glossary.tsx. */
+
+.glossary-head h1 {
+  margin-bottom: 2px;
+}
+.glossary-sub {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 1rem;
+}
+
+/* Five filters do not fit one row at 390 px: let them wrap, with 1 px gaps drawn as dividers. */
+.glossary .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  width: 100%;
+  background: var(--border-strong);
+}
+.glossary .segmented .segment {
+  flex: 1 1 auto;
+  padding: 0 10px;
+  border-right: 0;
+  background: var(--surface);
+}
+.glossary .segmented .segment[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
+/* ---------- concept rows ---------- */
+
+.glossary-entry.concept-row {
+  position: relative;
+  padding: 0;
+}
+.concept-row .concept-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: var(--tap);
+  padding: 0 0 0 14px;
+  font-weight: 600;
+}
+.concept-row .concept-body {
+  margin: 0;
+  padding: 0 14px 12px;
+}
+.concept-row .concept-body .glossary-look {
+  margin: 2px 0 0;
+}
+
+.concept-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.concept-state[data-level='review'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.concept-state[data-level='solid'] {
+  color: var(--text);
+}
+
+/* The toggle shows as a chevron at the end of the name line. Its ::after covers the whole row, so a
+   tap anywhere on the name or the cue opens it; the open panel sits above that area (z-index). */
+.concept-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.concept-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+.concept-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.concept-chevron {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s ease;
+}
+.concept-row.is-open .concept-chevron {
+  transform: translateY(2px) rotate(-135deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .concept-chevron {
+    transition: none;
+  }
+}
+
+.concept-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.concept-panel[hidden] {
+  display: none;
+}
+.concept-panel p {
+  margin: 0;
+}
+.concept-check {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.concept-panel .glossary-look-k {
+  margin: 0;
+}
+.concept-seen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.concept-seen li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.concept-seen a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  align-self: flex-start;
+}
+.concept-key {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+.glossary-related a {
+  display: inline-block;
+  padding-block: 10px;
+}

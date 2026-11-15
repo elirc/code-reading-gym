@@ -144,8 +144,8 @@ export function tabPanelProps(idBase: string, active: string) {
   return { role: 'tabpanel' as const, id: `${idBase}-panel`, 'aria-labelledby': `${idBase}-tab-${active}` };
 }
 
-export function TopNav({ current }: { current: 'home' | 'browse' | 'settings' | 'none' }) {
-  const link = (name: 'home' | 'browse' | 'settings', label: string) => (
+export function TopNav({ current }: { current: 'home' | 'browse' | 'glossary' | 'settings' | 'none' }) {
+  const link = (name: 'home' | 'browse' | 'glossary' | 'settings', label: string) => (
     <a className="nav-link" href={hrefFor[name]} aria-current={current === name ? 'page' : undefined}>
       {label}
     </a>
@@ -162,6 +162,7 @@ export function TopNav({ current }: { current: 'home' | 'browse' | 'settings' | 
       <nav aria-label="Main">
         {link('home', 'Home')}
         {link('browse', 'Browse')}
+        {link('glossary', 'Glossary')}
         {link('settings', 'Settings')}
       </nav>
     </header>

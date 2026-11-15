@@ -124,6 +124,10 @@ export type FailureKind = 'assertion' | 'snippet-exception' | 'harness-exception
 export function classifyFailure(message: string, frames: string[], harnessDir: string): { kind: FailureKind; where: string } {
   const head = message.trim();
   if (/^(assert\b|AssertionError|Failed:|\w*AssertionError)/.test(head)) return { kind: 'assertion', where: '' };
+  // Matchers added through expect.extend (jest-dom's toBeInTheDocument, toHaveTextContent, ...)
+  // fail with a plain Error whose message starts with the matcher hint `expect(x).[not.]toY(`.
+  // Only that exact shape counts: any other plain Error is still classified by its frames.
+  if (/^(?:(?:Error|JestExtendError):\s*)?expect\(\w*\)(?:\.(?:not|resolves|rejects))*\.to[A-Z]\w*\(/.test(head)) return { kind: 'assertion', where: '' };
   const dir = `${norm(harnessDir)}/`;
   const inHarness = frames.map(norm).filter((f) => f.startsWith(dir));
   const innermost = inHarness[0];

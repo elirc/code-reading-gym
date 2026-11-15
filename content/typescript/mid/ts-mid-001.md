@@ -9,10 +9,11 @@ topic: logic
 tags: [boolean-logic, unguarded-alternative, stale-state]
 smells: []
 refactorings: []
-bug_class: short-circuit-mistake
+bug_class: boolean-operator-mistake
 domain: chat
 context: Per-conversation mute state in a chat client. The notification service calls `shouldNotify` for every incoming message, and the settings sheet calls `mute` and `unmute`.
 est_minutes: 6
+notice_first: L1-5
 ---
 
 ## Code
@@ -54,11 +55,14 @@ export function shouldNotify(state: MuteState, message: IncomingMessage, now: nu
 ## Questions
 
 ### Q1 mcq
-At 09:00 a user mutes a conversation for 8 hours. At 10:00 they unmute it. At 11:00 a message arrives that does not mention them. What does `shouldNotify` return?
-- [ ] `true`
-- [x] `false`
-- [ ] It throws, because the state is no longer valid
-> `unmute` copies the state and flips `muted`, so `mutedUntil` still holds 17:00. In `isMuted` the left alternative is `false` because `muted` is `false`, so `||` goes on to evaluate the right one. That alternative never looks at `muted`; it is `true` until 17:00, so `isMuted` returns `true` and no notification is sent.
+At 09:00 a user mutes a conversation for 8 hours. At 10:00 they unmute it. From 11:00 on, messages arrive that do not mention them. What does `shouldNotify` return for those messages?
+- [ ] `true` for every one of them, from 11:00 on
+  why: Assumes `unmute` resets the state, so the old expiry no longer matters.
+- [x] `false` until 17:00, then `true` from then on
+  why: The right-hand alternative ignores `muted` and holds until the old expiry passes.
+- [ ] `false` for every one of them, until the user mutes and unmutes again
+  why: Treats the stale expiry as permanent, missing that `until > now` turns false at 17:00.
+> `unmute` copies the state and flips `muted`, so `mutedUntil` still holds 17:00. In `isMuted` the left alternative is `false` because `muted` is `false`, so `||` goes on to evaluate the right one. That alternative never looks at `muted`; it is `true` until 17:00, so `isMuted` returns `true` and no notification is sent. At 17:00 `until > now` turns false, both alternatives are false, and notifications resume on their own, which is why the bug looks intermittent.
 
 ### Q2 line
 In the 11:00 case from Q1, which line computes the muted or not-muted answer that `shouldNotify` acts on?
@@ -66,8 +70,11 @@ answer: 25
 > Line 30 only negates what `isMuted` returns, and line 24 only reads a field; the answer is computed on line 25. Line 25 is meant to say "muted, and either indefinite or not yet expired". What it says is "muted indefinitely, or has an expiry in the future". The second alternative ignores the `muted` flag entirely.
 
 ### Q3 short
-A teammate proposes changing `unmute` to also set `mutedUntil: null`, leaving line 25 alone. For which states would `isMuted` answer differently afterwards, and for which would it answer the same as today?
+A teammate proposes changing `unmute` to also set `mutedUntil: null`, and changing nothing else. For which states would `isMuted` answer differently afterwards, and for which would it answer the same as today?
 answer: Only states that come out of the new unmute answer differently: they read as not muted. The contract on line 3 still allows muted false with a future mutedUntil, and any such state from another writer, or one built before the change, gets the same answer as today, which is muted. The predicate has to honor the flag.
+point: States made by the new `unmute` would read as not muted.
+point: A state with `muted: false` and a future `mutedUntil` from any other writer still reads as muted.
+point: So the predicate itself must check the flag; clearing the field fixes only one producer.
 > The comment on line 3 says `mutedUntil` is meaningless while `muted` is false, so `{ muted: false, mutedUntil: <future> }` is a legal state that `isMuted` must answer correctly. Clearing the field in `unmute` is reasonable tidying, but it repairs one producer of that state and leaves the reader wrong.
 
 ## Review
@@ -79,9 +86,6 @@ answer: Only states that come out of the new unmute answer differently: they rea
 - L29 | question | Mentions bypass the mute. Is that the intended product rule for an indefinite mute too? If so, a short comment naming the rule would stop someone "fixing" it later.
 
 ## Write-up
-
-### Verdict
-This module holds the mute state for a chat conversation and answers one question for the notification service: should this message make noise? The predicate on line 25 has two `||` alternatives and only the first one checks the `muted` flag, so a user who unmutes a timed mute stays muted until the old expiry passes.
 
 ### What to notice
 Start from the data, because that is where the rules are stated. `MuteState` has two fields, and the comment on line 3 gives the contract: `mutedUntil` means nothing while `muted` is false. That sentence tells you what any reader of the state must do, which is to check the flag before it looks at the timestamp, in every case.
@@ -148,5 +152,5 @@ export function shouldNotify(state: MuteState, message: IncomingMessage, now: nu
 - For any predicate over two fields, find the combination the type allows and the comments call meaningless, then look for the writer that produces it.
 
 ### Go deeper
-- MDN Web Docs, "Operator precedence", for how `&&` and `||` group and what a pair of parentheses changes.
+- MDN Web Docs, "Logical OR (||)", on how each operand is evaluated on its own and the first truthy one decides the result.
 - TypeScript Handbook, "Narrowing", including the section on discriminated unions.

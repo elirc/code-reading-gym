@@ -50,6 +50,53 @@ export function improvedFence(s: ParsedSnippet): Fence | null {
   return sec?.fences[0] ?? null;
 }
 
+/** The `file=<path>` of a fence's info string, or null. */
+export function fenceFile(fence: Fence): string | null {
+  return /(?:^|\s)file=(\S+)/.exec(fence.info ?? '')?.[1] ?? null;
+}
+
+export interface ImprovedFile {
+  name: string;
+  lang: string;
+  source: string;
+  /** The write-up fence it came from; null when the file is unchanged and taken from `## Code`. */
+  fence: Fence | null;
+}
+
+/**
+ * format: multi-file. The improved / fixed version, file by file: the `file=` fences of the fourth
+ * write-up subsection, plus every `## Code` file the write-up leaves out (unchanged). Order follows
+ * `## Code`; files only the improved version has come last. Empty for other formats, for clean
+ * snippets, or when the improved section has no `file=` fence.
+ */
+export function improvedFiles(s: ParsedSnippet): ImprovedFile[] {
+  const first = improvedFence(s);
+  if (s.front.format !== 'multi-file' || !first) return [];
+  const sec = s.writeup.find((w) => w.fences.includes(first));
+  const given = new Map<string, Fence>();
+  for (const fz of sec?.fences ?? []) {
+    const name = fenceFile(fz);
+    if (name && !given.has(name)) given.set(name, fz);
+  }
+  if (given.size === 0) return [];
+  const out: ImprovedFile[] = [];
+  s.files.forEach((f, i) => {
+    const fz = given.get(f.name);
+    const orig = s.codeFences[i];
+    if (fz) out.push({ name: f.name, lang: fz.lang, source: fz.source, fence: fz });
+    else out.push({ name: f.name, lang: orig?.lang ?? s.code?.lang ?? '', source: s.codeLines.slice(f.start - 1, f.end).join('\n'), fence: null });
+  });
+  for (const [name, fz] of given) if (!s.files.some((f) => f.name === name)) out.push({ name, lang: fz.lang, source: fz.source, fence: fz });
+  return out;
+}
+
+/** The improved / fixed source as one listing: the joined files for multi-file, else the fence. */
+export function improvedSource(s: ParsedSnippet): string | null {
+  const files = improvedFiles(s);
+  if (files.length) return files.map((f) => f.source).join('\n');
+  return improvedFence(s)?.source ?? null;
+}
+
 export function extOf(s: ParsedSnippet): string | null {
   return s.code ? FENCE_EXT[s.code.lang] ?? null : null;
 }

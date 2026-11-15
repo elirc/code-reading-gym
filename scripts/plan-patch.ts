@@ -6,9 +6,12 @@
 //
 // A patch is a YAML map from slot id to the fields to override, e.g.
 //   py-mid-047: { length: medium, brief: "..." }
-// Only existing ids can be patched; ids, lang and level never change. Field order, cell
-// headers and conditional fields are normalised on every write, so plan/slots.yaml stays
-// readable. Run `npm run plan:check` afterwards.
+// Only existing ids can be patched; ids, lang and level never change. A field set to null is
+// removed (e.g. `path: null`). Field order, cell headers and conditional fields are normalised
+// on every write, so plan/slots.yaml stays readable; the leading comment block (the field
+// documentation) is kept as it is. The A9 fields (clean_style, format, path, wave, variant_of,
+// mechanism) are kept and can be patched. Run `npm run plan:check` afterwards.
+// CRG_ROOT points it at another checkout (the tests use a temporary copy).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,11 +19,12 @@ import { parse as parseYaml } from 'yaml';
 import { ID_PREFIX, LANGS, cellSize } from './lib/catalog.ts';
 import { LEVEL_LIST } from './plan-catalog.ts';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = resolve(process.env.CRG_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const FILE = join(ROOT, 'plan', 'slots.yaml');
 type Slot = Record<string, unknown> & { id: string; lang: string; level: string; kind: string; primary: string[]; brief: string };
 
-const slots = parseYaml(readFileSync(FILE, 'utf8')) as Slot[];
+const source = readFileSync(FILE, 'utf8');
+const slots = parseYaml(source) as Slot[];
 const byId = new Map(slots.map((s) => [s.id, s]));
 const args = process.argv.slice(2);
 
@@ -28,13 +32,21 @@ if (args[0] === '--list') {
   const prefix = args.slice(1).find((a) => !a.startsWith('--'));
   for (const s of slots) {
     if (prefix && !s.id.startsWith(prefix)) continue;
-    const flags = [s.trap ? 'T' : '', s.typed === false ? 'U' : '', s.flavor === 'js' ? 'J' : '', s.open_ended ? 'O' : '', s.legacy_class ? 'L' : '', s.questions ? 'q' : ''].join('');
+    const flags = [
+      s.trap ? 'T' : '', s.clean_style === 'nits' ? 'N' : '', s.typed === false ? 'U' : '', s.flavor === 'js' ? 'J' : '',
+      s.open_ended ? 'O' : '', s.legacy_class ? 'L' : '', s.questions ? 'q' : '', s.wave === 'core' ? 'C' : '',
+      s.format === 'diff' ? 'D' : s.format === 'multi-file' ? 'M' : '',
+    ].join('');
     console.log(`${s.id} ${String(s.topic).slice(0, 4)} ${s.kind[0]} ${String(s.length)[0]} ${String(s.domain).slice(0, 6)} ${flags || '-'} [${s.primary.join('; ')}]${args.includes('--brief') ? ` :: ${s.brief}` : ''}`);
   }
   process.exit(0);
 }
 
-const ALLOWED = new Set(['topic', 'kind', 'primary', 'refactorings', 'domain', 'length', 'questions', 'trap', 'typed', 'flavor', 'open_ended', 'legacy_class', 'brief']);
+const ALLOWED = new Set([
+  'topic', 'kind', 'primary', 'refactorings', 'domain', 'length', 'questions', 'trap', 'typed', 'flavor', 'open_ended', 'legacy_class', 'brief',
+  // A9 (docs/amendments.md)
+  'clean_style', 'format', 'path', 'wave', 'variant_of', 'mechanism',
+]);
 let changed = 0;
 if (args[0]) {
   const patch = parseYaml(readFileSync(resolve(args[0]), 'utf8')) as Record<string, Record<string, unknown>>;
@@ -44,7 +56,8 @@ if (args[0]) {
     if (!slot) { errors.push(`${id}: no such slot`); continue; }
     for (const [k, v] of Object.entries(fields)) {
       if (!ALLOWED.has(k)) { errors.push(`${id}: field \`${k}\` cannot be patched`); continue; }
-      slot[k] = v;
+      if (v === null) delete slot[k];
+      else slot[k] = v;
     }
     changed++;
   }
@@ -66,15 +79,26 @@ function emit(s: Slot): string[] {
   if (s.kind === 'smell') out.push(`  refactorings: ${flow((s.refactorings as string[] | undefined) ?? [])}`);
   out.push(`  domain: ${s.domain}`, `  length: ${s.length}`, `  questions: ${s.questions === true}`);
   if (s.kind === 'clean') out.push(`  trap: ${s.trap === true}`);
+  if (s.kind === 'clean' && typeof s.clean_style === 'string') out.push(`  clean_style: ${s.clean_style}`);
   if (s.lang === 'python') out.push(`  typed: ${s.typed !== false}`);
   if (s.lang === 'node') out.push(`  flavor: ${s.flavor === 'js' ? 'js' : 'ts'}`);
   if (s.level === 'senior') out.push(`  open_ended: ${s.open_ended === true}`);
   if (s.lang === 'react') out.push(`  legacy_class: ${s.legacy_class === true}`);
+  // A9 overlay fields, written only when present (gold slots carry none; format file is the default).
+  if (typeof s.format === 'string' && s.format !== 'file') out.push(`  format: ${s.format}`);
+  for (const k of ['path', 'mechanism', 'wave', 'variant_of'] as const) if (typeof s[k] === 'string') out.push(`  ${k}: ${s[k] as string}`);
   out.push(`  brief: ${briefScalar(String(s.brief).trim())}`, '');
   return out;
 }
 
-const out: string[] = [
+// Keep the file's leading comment block (field documentation) as written; fall back to the original header.
+const leading: string[] = [];
+for (const line of source.split(/\r?\n/)) {
+  if (line.startsWith('# =') || line.startsWith('- id:')) break;
+  leading.push(line);
+}
+while (leading.length && leading[leading.length - 1]!.trim() === '') leading.pop();
+const out: string[] = leading.length && leading.every((l) => l.startsWith('#') || l.trim() === '') ? [...leading, ''] : [
   '# Code Reading Gym slot plan: 800 slots = 4 languages x (75 junior + 75 mid + 50 senior). See docs/amendments.md A1.',
   '# Single source of truth for what each snippet is. Checked by `npm run plan:check`.',
   '# Writers never change this file; an unworkable brief is reported in the slot\'s NOTES.md.',

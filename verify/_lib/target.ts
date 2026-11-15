@@ -60,3 +60,15 @@ export async function loadTarget<T = Record<string, unknown>>(testFileUrl: strin
   }
   throw new Error(`${name}.{${EXTS.join(',')}} not found in ${dir}. Run the extract step (npm run verify) first.`);
 }
+
+/**
+ * Multi-file snippets (A10): import one file of the version under test by its path in the snippet,
+ * e.g. `loadFile(import.meta.url, 'src/pricing.ts')` loads original/src/pricing.ts or
+ * improved/src/pricing.ts. Sabotage hands back a blackhole, as loadTarget does.
+ */
+export async function loadFile<T = Record<string, unknown>>(testFileUrl: string, relPath: string, name: Target = TARGET): Promise<T> {
+  if (SABOTAGE) return blackhole() as T;
+  const file = join(dirname(fileURLToPath(testFileUrl)), name, relPath);
+  if (!existsSync(file)) throw new Error(`${name}/${relPath} not found. Run the extract step (npm run verify) first.`);
+  return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as T;
+}

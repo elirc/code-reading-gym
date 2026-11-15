@@ -111,9 +111,6 @@ ${fenced(s.code)}
 
 ## Write-up
 
-### Verdict
-Text.
-
 ### What to notice
 Text.
 

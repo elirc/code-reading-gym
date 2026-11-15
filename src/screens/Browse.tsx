@@ -1,15 +1,17 @@
 // Browse: find a specific snippet.
 // SPOILER RULE: a row shows title, language, track, lines and status. The headline is added only for
 // snippets the learner has revealed. Kind appears only when "show kind before reading" is on.
-// Topic and kind filters are rendered only while practice mode is on.
+// Topic, kind and path filters are rendered only while practice mode is on. The Got it / Missed mark
+// is shown only on revealed rows.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Icon, MAIN_ID, Pill, Switch, TopNav } from '../components/ui';
 import { useDocumentTitle, useIsDesktop } from '../lib/hooks';
-import { KIND_LABEL, KIND_TONE, LANG_LABEL, LENGTH_LABEL, LEVEL_LABEL, STATUS_LABEL, TOPIC_LABEL } from '../lib/labels';
-import { filterSnippets, statusOf } from '../lib/library';
-import { EMPTY_FILTERS, LENGTHS, STATUS_FILTERS, setFilters, setPrefs, usePrefs, type Filters } from '../lib/prefs';
+import { KIND_LABEL, KIND_TONE, LANG_LABEL, LENGTH_LABEL, LEVEL_LABEL, PATH_LABEL, STATUS_LABEL, TOPIC_LABEL } from '../lib/labels';
+import { outcome } from '../lib/learning';
+import { filterSnippets, isMissed, statusOf } from '../lib/library';
+import { EMPTY_FILTERS, LENGTHS, PATHS, STATUS_FILTERS, setFilters, setPrefs, usePrefs, type Filters, type StatusFilter } from '../lib/prefs';
 import { hrefFor } from '../lib/router';
-import { setSearchQuery, takeSearchFocusRequest, useSearchQuery } from '../lib/session';
+import { browseFilters, setFromList, setSearchQuery, setSessionStatus, takeSearchFocusRequest, useSearchQuery, useSessionStatus } from '../lib/session';
 import { useProgress } from '../progress/state';
 import type { ProgressMap } from '../progress/types';
 import { KINDS, LANGS, LEVELS, TOPICS, type SnippetMeta } from '../types';
@@ -19,9 +21,13 @@ export const SEARCH_INPUT_ID = 'library-search';
 export const PAGE_SIZE = 60;
 const SEARCH_DELAY_MS = 60;
 
-function Group<K extends keyof Filters>({ name, field, values, labels, filters }: { name: string; field: K; values: Filters[K]; labels: Record<string, string>; filters: Filters }) {
+function Group<K extends keyof Filters>({ name, field, values, labels, filters, onChange }: { name: string; field: K; values: Filters[K]; labels: Record<string, string>; filters: Filters; onChange?: (next: string[]) => void }) {
   const selected = filters[field] as string[];
-  const toggle = (v: string) => setFilters({ [field]: selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v] } as Partial<Filters>);
+  const toggle = (v: string) => {
+    const next = selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v];
+    if (onChange) onChange(next);
+    else setFilters({ [field]: next } as Partial<Filters>);
+  };
   return (
     <div className="filter-group" role="group" aria-label={name}>
       <span className="filter-name">{name}</span>
@@ -36,22 +42,24 @@ function Group<K extends keyof Filters>({ name, field, values, labels, filters }
   );
 }
 
-const STATUS_TEXT = { new: 'New', read: 'Read', revealed: 'Revealed' } as const;
+const STATUS_TEXT = { new: 'New', read: 'Started', revealed: 'Revealed' } as const;
 
 /**
  * The visible page of rows. Memoised so that a keystroke in the search box (which re-renders the
  * screen at once, before the deferred list catches up) does not touch the rows at all.
  * SPOILER RULE: see the note at the top of this file.
  */
-const Rows = memo(function Rows({ shown, progress, showKind, practiceMode }: { shown: SnippetMeta[]; progress: ProgressMap; showKind: boolean; practiceMode: boolean }) {
+const Rows = memo(function Rows({ shown, progress, practiceMode }: { shown: SnippetMeta[]; progress: ProgressMap; practiceMode: boolean }) {
   return (
     <ul className="rows">
       {shown.map((m) => {
         const p = progress[m.id];
         const status = statusOf(p);
+        // Revealed rows only: whether the learner got it. Never computed before reveal.
+        const mark = status === 'revealed' ? (isMissed(m, p) ? 'Missed' : outcome(m, p!) === 'hit' ? 'Got it' : null) : null;
         return (
           <li key={m.id}>
-            <a className="row" href={hrefFor.exercise(m.id)}>
+            <a className="row" href={hrefFor.exercise(m.id)} onClick={() => setFromList(true)}>
               <span className={`row-status status-${status}`}>
                 <Icon name={status === 'revealed' ? 'check' : status === 'read' ? 'dot' : 'ring'} filled={status === 'read'} />
                 <span className="sr-only">{STATUS_TEXT[status]}</span>
@@ -59,12 +67,24 @@ const Rows = memo(function Rows({ shown, progress, showKind, practiceMode }: { s
               <span className="row-main">
                 <span className="row-title">{m.title}</span>
                 {status === 'revealed' && <span className="row-headline">{m.headline}</span>}
+                {p?.note && (
+                  <span className="row-note">
+                    <span className="sr-only">Your note: </span>
+                    {p.note.split('\n', 1)[0]}
+                  </span>
+                )}
                 <span className="row-meta">
                   {LANG_LABEL[m.lang]} · {LEVEL_LABEL[m.level]} · {m.lines} lines
                   <span aria-hidden="true"> · {STATUS_TEXT[status]}</span>
+                  {mark && (
+                    <>
+                      {' · '}
+                      <span className={mark === 'Missed' ? 'row-outcome row-outcome-miss' : 'row-outcome row-outcome-hit'}>{mark}</span>
+                    </>
+                  )}
                 </span>
               </span>
-              {(showKind || (practiceMode && status === 'revealed')) && <Pill tone={KIND_TONE[m.kind]}>{KIND_LABEL[m.kind]}</Pill>}
+              {practiceMode && <Pill tone={KIND_TONE[m.kind]}>{KIND_LABEL[m.kind]}</Pill>}
               {p?.bookmarked && (
                 <span className="row-bookmark">
                   <Icon name="bookmark" filled />
@@ -87,8 +107,11 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
   const query = useSearchQuery();
   const isDesktop = useIsDesktop();
   const searchRef = useRef<HTMLInputElement>(null);
-  const f = prefs.filters;
-  const activeCount = f.langs.length + f.levels.length + f.lengths.length + f.statuses.length + (prefs.practiceMode ? f.topics.length + f.kinds.length : 0);
+  // A link (e.g. "Revisit missed") may have opened Browse on a status for this visit only.
+  const sessionStatus = useSessionStatus();
+  const f = useMemo(() => browseFilters(prefs, sessionStatus), [prefs, sessionStatus]);
+  const activeCount = f.langs.length + f.levels.length + f.lengths.length + f.statuses.length + (prefs.practiceMode ? f.topics.length + f.kinds.length + f.paths.length : 0);
+  const onStatus = (next: string[]) => (sessionStatus !== null ? setSessionStatus(next as StatusFilter[]) : setFilters({ statuses: next as StatusFilter[] }));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const showFilters = isDesktop || filtersOpen;
 
@@ -126,7 +149,7 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
             id={SEARCH_INPUT_ID}
             type="search"
             value={query}
-            placeholder="Search titles"
+            placeholder="Search titles and notes"
             autoComplete="off"
             spellCheck={false}
             aria-describedby="search-hint"
@@ -134,7 +157,7 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
           />
         </div>
         <p id="search-hint" className="section-hint">
-          Searches titles. Headlines and tags are searched only for snippets you have revealed.
+          Searches titles and your notes. Headlines and tags are searched only for snippets you have revealed.
         </p>
 
         <section className="filters" aria-label="Filters">
@@ -148,22 +171,39 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
               <Group name="Language" field="langs" values={LANGS} labels={LANG_LABEL} filters={f} />
               <Group name="Track" field="levels" values={LEVELS} labels={LEVEL_LABEL} filters={f} />
               <Group name="Length" field="lengths" values={LENGTHS} labels={LENGTH_LABEL} filters={f} />
-              <Group name="Status" field="statuses" values={STATUS_FILTERS} labels={STATUS_LABEL} filters={f} />
-              <Switch checked={prefs.practiceMode} onChange={(v) => setPrefs({ practiceMode: v })} label="Practice mode" hint="Adds filters that give away what each exercise is about." />
+              <Group name="Status" field="statuses" values={STATUS_FILTERS} labels={STATUS_LABEL} filters={f} onChange={onStatus} />
+              <Switch checked={prefs.practiceMode} onChange={(v) => setPrefs({ practiceMode: v })} label="Practice mode" hint="Shows each snippet's kind and adds topic and kind filters. It gives away what each exercise is about, and calls made with it on are left out of your detection stats." />
               {prefs.practiceMode && (
                 <>
                   <Group name="Topic" field="topics" values={TOPICS} labels={TOPIC_LABEL} filters={f} />
                   <Group name="Kind" field="kinds" values={KINDS} labels={KIND_LABEL} filters={f} />
+                  <Group name="Path" field="paths" values={PATHS} labels={PATH_LABEL} filters={f} />
                 </>
               )}
               {activeCount > 0 && (
-                <button type="button" className="btn btn-quiet" onClick={() => setFilters({ ...EMPTY_FILTERS })}>
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => {
+                    setSessionStatus(null);
+                    setFilters({ ...EMPTY_FILTERS });
+                  }}
+                >
                   Clear filters
                 </button>
               )}
             </div>
           )}
         </section>
+
+        {sessionStatus !== null && (
+          <p className="session-filter">
+            Showing {sessionStatus.length === 0 ? 'every status' : sessionStatus.map((s) => STATUS_LABEL[s]).join(', ')} for this visit only. Your saved filters are unchanged.{' '}
+            <button type="button" className="text-link" onClick={() => setSessionStatus(null)}>
+              Use my saved filters
+            </button>
+          </p>
+        )}
 
         <p className="result-count" role="status">
           {list.length} of {index.length} {index.length === 1 ? 'snippet' : 'snippets'}
@@ -174,7 +214,7 @@ export function Browse({ index }: { index: SnippetMeta[] }) {
             <p>No snippets match. Try fewer filters or a shorter search.</p>
           </div>
         ) : (
-          <Rows shown={shown} progress={progress} showKind={prefs.showKind} practiceMode={prefs.practiceMode} />
+          <Rows shown={shown} progress={progress} practiceMode={prefs.practiceMode} />
         )}
         {remaining > 0 && (
           <p className="show-more">
